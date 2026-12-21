@@ -5,7 +5,7 @@ ArrowLeft, ArrowRight, ArrowUp, Bell, Check, ChevronDown, ChevronRight, Chevrons
 CornerDownRight, Crown, ExternalLink, FileText, FlaskConical, Folder, FolderOpen, Globe, Home,
 LayoutGrid, Leaf, Menu, MessageSquare, MoreHorizontal,
 PanelLeft, Paperclip, Languages, Map as MapIcon, Maximize2, Minimize2, Circle, CheckCircle2, Pencil, Plus, RotateCcw, Search, Share2, ShieldCheck, Sparkles,
-Sun, Trash2, Trophy, Upload, X, Zap, Loader2, ArrowDown, CalendarDays, User, Code2, NotebookPen
+Sun, Trash2, Trophy, Upload, X, Zap, ArrowDown, CalendarDays, User, Code2, NotebookPen
 } from "lucide-react";
 import { api, type ApiResponse } from "./api";
 import { supabase } from "./supabase";
@@ -329,17 +329,28 @@ function readQuizProgress(key: string | null, quiz: QuizData): QuizProgress {
 }
 
 function parseQuizBlock(text: string): QuizData | null {
-  const m = text.match(/```quiz\s*\n([\s\S]*?)```/);
-  if (!m?.[1]) return null;
+  // Accept ```quiz, ```json, or raw JSON (sub-chat AI sometimes returns raw).
+  const fenced = text.match(/```(?:quiz|json)?\s*\n([\s\S]*?)```/);
+  const raw = text.match(/\{[\s\S]*"questions"\s*:[\s\S]*\}/);
+  const candidate = fenced?.[1] ?? raw?.[0];
+  if (!candidate) return null;
   try {
-    const data = JSON.parse(m[1]) as QuizData;
-    if (!Array.isArray(data.questions) || data.questions.length === 0 || !data.questions.every((q) =>
-      q && typeof q.q === "string" && Array.isArray(q.options) && q.options.length === 4 &&
-      q.options.every((option) => typeof option === "string") && Number.isInteger(q.answer) && q.answer >= 0 && q.answer < 4
-    )) return null;
-    return data;
+    const data = JSON.parse(candidate) as any;
+    if (!Array.isArray(data.questions) || data.questions.length === 0) return null;
+    const questions = data.questions.map((q: any) => {
+      const answer = typeof q?.answer === "string" && /^[A-Da-d]$/.test(q.answer.trim())
+        ? "ABCD".indexOf(q.answer.trim().toUpperCase()) : q?.answer;
+      return { q: q?.q ?? q?.question, options: q?.options, answer, why: q?.why ?? q?.explanation ?? "" };
+    });
+    if (!questions.every((q: any) => typeof q.q === "string" && Array.isArray(q.options) && q.options.length === 4 &&
+      q.options.every((o: unknown) => typeof o === "string") && Number.isInteger(q.answer) && q.answer >= 0 && q.answer < 4)) return null;
+    return { topic: String(data.topic || "Quiz"), demo: data.demo, questions };
   } catch { return null; }
 }
+const learnableNodes = (data: State, roadmapId: number) => {
+  const all = data.roadmapNodes.filter((n) => n.roadmapId === roadmapId);
+  return all.filter((n) => n.code.includes(".") && !all.some((c) => c.parentNodeId === n.id));
+};
 
 function QuizCard({ quiz, messageId }: { quiz: QuizData; messageId: number }) {
   const accountId = useContext(QuizAccountContext);
@@ -598,7 +609,7 @@ function Composer({ placeholder, onSend, busy, autoFocus, variant = "main", onAt
           className="max-h-40 min-h-10 min-w-0 flex-1 resize-none overflow-y-auto border-0 bg-transparent px-2.5 py-2 text-[15.5px] leading-relaxed text-white shadow-none outline-none focus:outline-none placeholder:text-[var(--dim)]" />
         <button type="button" aria-label="Send message" onClick={submit} disabled={!ready}
           className={`tap flex h-10 w-10 shrink-0 items-center justify-center rounded-full ${ready ? "send-ready lime-grad" : "bg-[var(--surface2)] text-[var(--dim)]"}`}>
-          {busy ? <Loader2 size={18} className="animate-spin" /> : <ArrowUp size={19} strokeWidth={2.6} />}
+          {busy ? <span className="text-[13px] font-bold" aria-hidden="true">…</span> : <ArrowUp size={19} strokeWidth={2.6} />}
         </button>
       </div>
     );
@@ -613,7 +624,7 @@ function Composer({ placeholder, onSend, busy, autoFocus, variant = "main", onAt
         className="max-h-40 min-h-10 min-w-0 flex-1 resize-none overflow-y-auto border-0 bg-transparent px-2.5 py-2 text-[15.5px] leading-relaxed text-white shadow-none outline-none focus:outline-none placeholder:text-[#8a877d]" />
       <button type="button" aria-label="Send message" onClick={submit} disabled={!ready}
         className={`tap flex h-10 w-10 shrink-0 items-center justify-center rounded-full ${ready ? "send-ready lime-grad" : "bg-[var(--surface2)] text-[var(--dim)]"}`}>
-        {busy ? <Loader2 size={18} className="animate-spin" /> : <ArrowUp size={19} strokeWidth={2.6} />}
+        {busy ? <span className="text-[13px] font-bold" aria-hidden="true">…</span> : <ArrowUp size={19} strokeWidth={2.6} />}
       </button>
     </div>
   );
@@ -878,9 +889,8 @@ export function App() {
   }, [prefs]);
 
   const state = useQuery({ queryKey: ["state"], queryFn: () => api.getState({}), placeholderData: (prev) => prev, refetchOnWindowFocus: false });
-  const invalidate = () => {
-    void qc.invalidateQueries({ queryKey: ["state"] });
-    void qc.invalidateQueries({ queryKey: ["chat"] });
+  const invalidate = async () => {
+    await Promise.all([qc.invalidateQueries({ queryKey: ["state"] }), qc.invalidateQueries({ queryKey: ["chat"] })]);
   };
   const onErr = (e: Error) => setNotice(e.message);
 
@@ -1484,7 +1494,7 @@ export function App() {
             <button type="button" disabled={roadmapChip.isPending}
               onClick={() => roadmapChip.mutate({ topic: roadmapChoice.topic, projectId: roadmapChoice.projectId, chatId: roadmapChoice.chatId, forceNew: true })}
               className={`${limeBtn} w-full`}>
-              {roadmapChip.isPending ? <><Loader2 size={16} className="animate-spin" /> {L("Making new roadmap…","Naya roadmap ban raha hai…","नया रोडमैप बन रहा है…")}</> : <><MapIcon size={16} /> {L("Make new","Naya banao","नया बनाएँ")} — {roadmapChoice.topic}</>}
+              {roadmapChip.isPending ? <>{L("Making new roadmap…","Naya roadmap ban raha hai…","नया रोडमैप बन रहा है…")}</> : <><MapIcon size={16} /> {L("Make new","Naya banao","नया बनाएँ")} — {roadmapChoice.topic}</>}
             </button>
             <button type="button" disabled={roadmapChip.isPending}
               onClick={() => { const id = roadmapChoice.existing.id; setRoadmapChoice(null); go({ type: "roadmap", roadmapId: id }); }}
@@ -1706,6 +1716,7 @@ function HomeView({ data, t, busy, coversBusy, range, onRange, onAsk, onProject,
   const addPeriod = editableGoalPeriod(range);
   const onGoalError = (e: Error) => onNotice(e.message);
   const changeRange = (next: GoalRange) => {
+    refreshHome();
     if (next !== range) { setNewGoal(""); setEditingGoal(null); onRange(next); }
     setRangeOpen(false);
   };
@@ -1790,7 +1801,7 @@ function HomeView({ data, t, busy, coversBusy, range, onRange, onAsk, onProject,
       };
     }),
     ...visibleRoadmaps(data).map((r): ContinueItem => {
-      const nodes = data.roadmapNodes.filter((n) => n.roadmapId === r.id && n.code.includes("."));
+      const nodes = learnableNodes(data, r.id);
       const done = nodes.filter((n) => n.done).length;
       const nextNode = nodes.find((n) => !n.done);
       return {
@@ -1982,7 +1993,7 @@ function HomeView({ data, t, busy, coversBusy, range, onRange, onAsk, onProject,
                     )}
                     {regenKey === item.key && (
                       <span className="absolute inset-0 flex items-center justify-center gap-2 bg-black/45 text-[12px] font-semibold text-white">
-                        <Loader2 size={15} className="animate-spin text-[var(--accent)]" /> New image ban rahi hai…
+                        New image ban rahi hai…
                       </span>
                     )}
                     <span className={`absolute left-4 top-4 flex h-11 w-11 items-center justify-center rounded-xl shadow-[inset_0_1px_0_rgba(255,255,255,0.35),0_4px_14px_rgba(0,0,0,0.4)] ${item.tile.cls}`}>
@@ -2124,7 +2135,7 @@ function HomeView({ data, t, busy, coversBusy, range, onRange, onAsk, onProject,
           {busy && (
             <div className="mt-3 rounded-3xl border border-[var(--border)] bg-[var(--surface)] p-4" role="status" aria-label="Preparing answer">
               <p className="flex items-center gap-2 text-sm font-semibold text-white">
-                <Loader2 size={15} className="animate-spin text-[var(--accent)]" /> Preparing your answer…
+                Preparing your answer…
               </p>
               <div className="skeleton mt-3 h-3.5 w-3/4 rounded-full" />
               <div className="skeleton mt-2 h-3.5 w-1/2 rounded-full" />
@@ -2165,10 +2176,10 @@ function DashboardView({ data, onRoadmap, onProject, onChat, onSearch, onHome }:
   const heatCls = (n: number) => n === 0 ? "bg-[#23231c]" : n === 1 ? "bg-[#3f6212]" : n <= 3 ? "bg-[#65a30d]" : n <= 6 ? "bg-[#a3e635]" : "bg-[#d9f99d] shadow-[0_0_10px_rgba(198,241,53,0.55)]";
   const maxWeek = Math.max(1, ...stats.week.map((w) => w.count));
   const roadmaps = visibleRoadmaps(data).slice(0, 3);
-  const quizChats = data.chats.filter((c) => c.kind === "main" && /^quiz/i.test(c.title)).slice(0, 4);
+  const quizChats = data.chats.filter((c) => c.hasQuiz || /^quiz/i.test(c.title)).slice(0, 4);
   const badges = [
     { label: `${stats.streak}-Day Streak`, sub: "Keep it burning", Icon: FlameIcon, earned: stats.streak >= 1, cls: "text-orange-400 border-orange-400/50 bg-orange-400/10" },
-    { label: "First Steps", sub: "Finish a lesson", Icon: Leaf, earned: focus.done >= 1, cls: "text-[var(--accent)] border-[var(--accent)]/50 bg-[var(--accent)]/10" },
+    { label: "First Steps", sub: "Finish a lesson", Icon: Leaf, earned: data.roadmapNodes.some((n) => n.done), cls: "text-[var(--accent)] border-[var(--accent)]/50 bg-[var(--accent)]/10" },
     { label: "Quiz Taker", sub: "Start a quiz", Icon: CheckCircle2, earned: quizChats.length >= 1, cls: "text-purple-300 border-purple-400/50 bg-purple-400/10" },
     { label: "Roadmapper", sub: "Make a roadmap", Icon: MapIcon, earned: roadmaps.length >= 1, cls: "text-sky-300 border-sky-400/50 bg-sky-400/10" },
     { label: "7-Day Streak", sub: "Reach 7 days", Icon: Trophy, earned: stats.longest >= 7, cls: "text-amber-300 border-amber-400/50 bg-amber-400/10" },
@@ -2304,7 +2315,7 @@ function DashboardView({ data, onRoadmap, onProject, onChat, onSearch, onHome }:
             ) : (
               <ul className="mt-4 space-y-4">
                 {roadmaps.map((r) => {
-                  const nodes = data.roadmapNodes.filter((n) => n.roadmapId === r.id && n.code.includes("."));
+                  const nodes = learnableNodes(data, r.id);
                   const done = nodes.filter((n) => n.done).length;
                   const pct = nodes.length ? Math.round((done / nodes.length) * 100) : 0;
                   const nextNode = nodes.find((n) => !n.done);
@@ -2486,7 +2497,7 @@ function ProjectView({ data, projectId, invalidate, onErr, onChat, onAsk, busy, 
           </div>
           {confirmDelete ? (
             <span className="flex gap-2">
-              <button type="button" onClick={() => deleteProject.mutate()} className="rounded-full bg-red-500 px-4 py-2.5 font-bold text-white">{L("Yes, delete","Pakka delete karo","हाँ, हटाएँ")}</button>
+              <button type="button" disabled={deleteProject.isPending} onClick={() => deleteProject.mutate()} className="rounded-full bg-red-500 px-4 py-2.5 font-bold text-white disabled:opacity-60">{deleteProject.isPending ? "Deleting…" : L("Yes, delete","Pakka delete karo","हाँ, हटाएँ")}</button>
               <button type="button" onClick={() => setConfirmDelete(false)} className={ghostBtn}>{L("Cancel","Cancel","रद्द करें")}</button>
             </span>
           ) : (
@@ -2506,7 +2517,7 @@ function ProjectView({ data, projectId, invalidate, onErr, onChat, onAsk, busy, 
         {visibleRoadmaps(data, projectId).length > 0 && (
           <div className="mt-5 grid gap-3 sm:grid-cols-2">
             {visibleRoadmaps(data, projectId).map((r) => {
-              const nodes = data.roadmapNodes.filter((n) => n.roadmapId === r.id && n.code.includes("."));
+              const nodes = learnableNodes(data, r.id);
               const done = nodes.filter((n) => n.done).length;
               return (
                 <button key={r.id} type="button" onClick={() => onRoadmap(r.id)}
@@ -2747,7 +2758,7 @@ function NewProjectModal({ onClose, invalidate, onErr, onCreated }: {
   const [description, setDescription] = useState("");
   const create = useMutation({
     mutationFn: () => api.createProject({ name: name.trim(), description: description.trim() }),
-    onSuccess: (r) => { invalidate(); onCreated(r.id); }, onError: onErr,
+    onSuccess: async (r) => { await invalidate(); onCreated(r.id); }, onError: onErr,
   });
   return (
     <Modal title={L("New project","New project","नया प्रोजेक्ट")} onClose={onClose}>
@@ -2759,7 +2770,7 @@ function NewProjectModal({ onClose, invalidate, onErr, onCreated }: {
         onChange={(e) => setDescription(e.target.value)} placeholder={L("What will this project hold?","Is project me kya rahega?","इस प्रोजेक्ट में क्या रहेगा?")} className={`${inputCls} mt-2`} />
       {!name.trim() && <p className="mt-3 text-sm text-[var(--dim)]">{L("Give it a name, then add files and chats.","Naam do, phir files aur chats isme jod sakte ho.","नाम दें, फिर इसमें फ़ाइलें और चैट जोड़ सकते हैं।")}</p>}
       <button type="button" disabled={!name.trim() || create.isPending} onClick={() => create.mutate()} className={`${limeBtn} mt-5 w-full`}>
-        {create.isPending ? <><Loader2 size={16} className="animate-spin" /> {L("Creating…","Ban raha hai…","बन रहा है…")}</> : L("Create project","Project banao","प्रोजेक्ट बनाएँ")}
+        {create.isPending ? <>{L("Creating…","Ban raha hai…","बन रहा है…")}</> : L("Create project","Project banao","प्रोजेक्ट बनाएँ")}
       </button>
     </Modal>
   );
@@ -2823,7 +2834,7 @@ function ActionRow({ text, onNotice, onSubChat, branchCount, active, onExplainSi
           title={L("Explain this answer more simply — in a sub-chat","Isi jawab ko aur simple me samjhao — sub-chat me","इसी जवाब को और सरल भाषा में समझाएँ — सब-चैट में")}
           aria-label={`${explainLabel ?? L("Explain simply","Simple me samjhao","सरल भाषा में समझाएँ")} — ${L("explain this answer more simply","is jawab ko aur simple me samjhao","इसी जवाब को और सरल भाषा में समझाएँ")}`}
           className="flex items-center gap-1 rounded-lg px-2 py-1 text-[12.5px] font-semibold text-zinc-400 hover:bg-[var(--surface2)] hover:text-[var(--accent-soft)] disabled:opacity-50">
-          {explainBusy ? <Loader2 size={13} className="animate-spin" /> : <Sparkles size={13} strokeWidth={2.6} />}
+          {explainBusy ? <span className="text-[11px] font-bold" aria-hidden="true">…</span> : <Sparkles size={13} strokeWidth={2.6} />}
           {explainLabel ?? L("Explain simply","Simple me samjhao","सरल भाषा में समझाएँ")}
         </button>
       )}
@@ -3441,7 +3452,7 @@ function SettingsView({ data, t, prefs, onPrefs, prefsBusy, onPricing }: {
         <div className="mt-6 rounded-3xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-[var(--shadow-card)] sm:p-6">
           <h2 className="flex items-center gap-2 text-lg font-bold text-white">
             <Languages size={19} className="text-[var(--accent)]" /> {L("General","General","सामान्य")}
-            {prefsBusy && <span className="flex items-center gap-1.5 text-xs font-semibold text-[var(--dim)]"><Loader2 size={13} className="animate-spin" /> {L("Saving…","Save ho raha hai…","सहेजा जा रहा है…")}</span>}
+            {prefsBusy && <span className="flex items-center gap-1.5 text-xs font-semibold text-[var(--dim)]">{L("Saving…","Save ho raha hai…","सहेजा जा रहा है…")}</span>}
           </h2>
 
           <div className="mt-2 divide-y divide-[var(--border)]">
@@ -3515,7 +3526,7 @@ function RoadmapModal({ projectId, chatId, onClose, invalidate, onErr, onCreated
           </p>
           <div className="mt-3.5 flex flex-col gap-2.5">
             <button type="button" disabled={create.isPending} onClick={() => create.mutate(true)} className={`${limeBtn} w-full`}>
-              {create.isPending ? <><Loader2 size={16} className="animate-spin" /> {L("Making new roadmap…","Naya roadmap ban raha hai…","नया रोडमैप बन रहा है…")}</> : <><MapIcon size={16} /> {L("Make new","Naya banao","नया बनाएँ")}</>}
+              {create.isPending ? <>{L("Making new roadmap…","Naya roadmap ban raha hai…","नया रोडमैप बन रहा है…")}</> : <><MapIcon size={16} /> {L("Make new","Naya banao","नया बनाएँ")}</>}
             </button>
             <button type="button" disabled={create.isPending} onClick={() => onCreated(existing.id)} className={`${ghostBtn} w-full`}>
               {L("Open existing","Wahi kholo","वही खोलें")} — {existing.title}
@@ -3524,7 +3535,7 @@ function RoadmapModal({ projectId, chatId, onClose, invalidate, onErr, onCreated
         </div>
       ) : (
         <button type="button" disabled={goal.trim().length < 2 || junkGoal || create.isPending} onClick={() => create.mutate(false)} className={`${limeBtn} mt-5 w-full`}>
-          {create.isPending ? <><Loader2 size={17} className="animate-spin" /> {L("Making roadmap… a few seconds","Roadmap ban raha hai… kuch seconds","रोडमैप बन रहा है… कुछ सेकंड")}</> : <><MapIcon size={15} /> {L("Make roadmap","Roadmap banao","रोडमैप बनाएँ")}</>}
+          {create.isPending ? <>{L("Making roadmap… a few seconds","Roadmap ban raha hai… kuch seconds","रोडमैप बन रहा है… कुछ सेकंड")}</> : <><MapIcon size={15} /> {L("Make roadmap","Roadmap banao","रोडमैप बनाएँ")}</>}
         </button>
       )}
     </Modal>
@@ -3557,7 +3568,7 @@ function RoadmapView({ data, roadmapId, refreshing, invalidate, onErr, onNotice,
   if (!roadmap && refreshing) return <p role="status" className="p-8 text-[var(--dim)]">Loading roadmap…</p>;
   if (!roadmap) return <p className="p-8 text-[var(--dim)]">{L("Roadmap not found — choose another from the sidebar.","Roadmap nahi mila — sidebar se doosra chuno.","रोडमैप नहीं मिला — साइडबार से दूसरा चुनें।")}</p>;
   const project = roadmap.projectId ? data.projects.find((x) => x.id === roadmap.projectId) : undefined;
-  const learnable = nodes.filter((n) => n.code.includes("."));
+  const learnable = nodes.filter((n) => n.code.includes(".") && !nodes.some((c) => c.parentNodeId === n.id));
   const doneCount = learnable.filter((n) => n.done).length;
   const nextNode = learnable.find((n) => !n.done);
   const topics = nodes.filter((n) => !n.code.includes("."));
@@ -3665,7 +3676,7 @@ function RoadmapView({ data, roadmapId, refreshing, invalidate, onErr, onNotice,
                 <button type="button" disabled={busyNode}
                   onClick={() => { enterFolder(nextNode.code.split(".")[0] ?? null); openLesson(nextNode.id); }}
                   className="mt-3.5 flex items-center gap-2 rounded-full border border-[var(--accent)]/60 bg-[#232b10] px-4 py-2 text-sm font-bold text-[var(--accent-soft)] hover:bg-[#2a3312] disabled:opacity-50">
-                  {busyNode ? <><Loader2 size={15} className="animate-spin" /> {L("Preparing lesson…","Lesson taiyaar ho raha hai…","पाठ तैयार हो रहा है…")}</> : <>{L("Continue","Continue","जारी रखें")}: {nextNode.code} {nextNode.title} <ChevronRight size={15} /></>}
+                  {busyNode ? <>{L("Preparing lesson…","Lesson taiyaar ho raha hai…","पाठ तैयार हो रहा है…")}</> : <>{L("Continue","Continue","जारी रखें")}: {nextNode.code} {nextNode.title} <ChevronRight size={15} /></>}
                 </button>
               ) : learnable.length > 0 ? (
                 <p className="mt-3 text-sm font-semibold text-[var(--accent-soft)]">{L("Whole roadmap done! Reopen any folder for revision.","Poora roadmap done! Ab revision ke liye koi bhi folder dobara kholo.","पूरा रोडमैप पूरा! पुनरावृत्ति के लिए कोई भी फ़ोल्डर दोबारा खोलें।")}</p>
@@ -3674,7 +3685,7 @@ function RoadmapView({ data, roadmapId, refreshing, invalidate, onErr, onNotice,
 
             <div className="mt-6 space-y-3">
               {topics.map((topic, ti) => {
-                const kids = descendantsOf(topic.code);
+                const kids = descendantsOf(topic.code).filter((n) => !nodes.some((c) => c.parentNodeId === n.id));
                 const done = kids.filter((n) => n.done).length;
                 const selected = selectedId === topic.id;
                 return (
@@ -3708,7 +3719,7 @@ function RoadmapView({ data, roadmapId, refreshing, invalidate, onErr, onNotice,
             <div className="mt-8">
               {confirmDelete ? (
                 <span className="flex gap-2">
-                  <button type="button" onClick={() => del.mutate()} className="rounded-full bg-red-500 px-4 py-2.5 font-bold text-white">{L("Yes, delete roadmap","Pakka roadmap delete karo","हाँ, रोडमैप हटाएँ")}</button>
+                  <button type="button" disabled={del.isPending} onClick={() => del.mutate()} className="rounded-full bg-red-500 px-4 py-2.5 font-bold text-white disabled:opacity-60">{del.isPending ? "Deleting…" : L("Yes, delete roadmap","Pakka roadmap delete karo","हाँ, रोडमैप हटाएँ")}</button>
                   <button type="button" onClick={() => setConfirmDelete(false)} className={ghostBtn}>{L("Cancel","Cancel","रद्द करें")}</button>
                 </span>
               ) : (

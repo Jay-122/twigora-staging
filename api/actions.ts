@@ -262,20 +262,21 @@ async function generateQuiz(ctx: Ctx, topic: string): Promise<string> {
   } catch { /* demo below */ }
   return "```quiz\n" + JSON.stringify(demo) + "\n```";
 }
-const quizTopic = (t: string) => /\b(quiz|mcq)\b/i.test(t) && /(make|banao|bana|create|give|start|chahiye)/i.test(t)
-  ? t.replace(/\b(make|create|give me|start|please|ek|a|the|quiz|mcq|banao|bana do|bana|do|chahiye|on|par|questions?|sawal)\b/gi, " ").replace(/\s+/g, " ").trim().slice(0, 80) || null
+const quizTopic = (t: string) => /\b(quiz|mcq)\b/i.test(t) && /(make|banao|bana|create|give|start|chahiye|test)/i.test(t)
+  ? t.replace(/\b(make|create|give me|start|please|ek|a|the|quiz|mcq|banao|bana do|bana|do|chahiye|on|par|questions?|sawal|test me|test)\b/gi, " ").replace(/\s+/g, " ").trim().slice(0, 80) || null
   : null;
+const genericQuizTopic = (t: string | null) => !t || /^(one|this|is|topic|ek|this topic|is topic|it|that|same topic)$/i.test(t.trim());
 const meaningfulTitle = (t: string) => {
   const s = t.trim().replace(/\s+/g, " ");
   if (!s || /^(hi|hello|hey|hii+|namaste|yo|ok|okay|thanks|thank you)$/i.test(s)) return null;
   return s.length > 48 ? s.slice(0, 48) + "…" : s;
 };
 
-const chatOut = (c: any, count: number) => ({
+const chatOut = (c: any, count: number, hasQuiz = false) => ({
   id: c.id, projectId: c.project_id, title: c.title, kind: c.kind,
   parentMessageId: c.parent_message_id, parentChatId: c.parent_chat_id,
   roadmapNodeId: c.roadmap_node_id, noteId: c.note_id ?? null, noteOnly: c.note_only === true, fileId: c.file_id ?? null, fileOnly: c.file_id != null,
-  messageCount: count, updatedAt: c.updated_at,
+  messageCount: count, updatedAt: c.updated_at, hasQuiz,
 });
 
 function noteDraft(args: any) {
@@ -293,15 +294,16 @@ const actions: Record<string, (ctx: Ctx, args: any) => Promise<any>> = {
       rows(ctx, "roadmap_nodes", ["sort", true]), rows(ctx, "messages"),
       rows(ctx, "checklist_items", ["id", false]),
     ]);
-    const count = new Map<number, number>();
-    for (const m of msgs) count.set(m.chat_id, (count.get(m.chat_id) ?? 0) + 1);
+    const count = new Map<number, number>(); const quizChats = new Set<number>();
+    for (const m of msgs) { count.set(m.chat_id, (count.get(m.chat_id) ?? 0) + 1);
+      if (m.role === "assistant" && (/```quiz/.test(m.content) || /"questions"\s*:/.test(m.content))) quizChats.add(m.chat_id); }
     const { data: prefs } = await ctx.db.from("app_settings").select("*").eq("user_id", ctx.userId).maybeSingle();
     return {
       projects: ps.map((p) => ({ id: p.id, name: p.name, description: p.description,
         fileCount: fs.filter((f) => f.project_id === p.id).length,
         chatCount: cs.filter((c) => c.project_id === p.id && c.kind === "main" && !c.note_only && c.file_id == null).length,
         createdAt: p.created_at, imageUrl: p.image_url ?? null })),
-      chats: cs.map((c) => chatOut(c, count.get(c.id) ?? 0)),
+      chats: cs.map((c) => chatOut(c, count.get(c.id) ?? 0, quizChats.has(c.id))),
       files: fs.map((f) => ({ id: f.id, projectId: f.project_id, name: f.name, fileType: f.file_type, content: f.content, noteVersion: f.note_version ?? 0, createdAt: f.created_at })),
       ai: await aiStatus(ctx),
       roadmaps: rms.map((r) => ({ id: r.id, projectId: r.project_id, chatId: r.chat_id, title: r.title, goal: r.goal, updatedAt: r.updated_at, imageUrl: r.image_url ?? null })),
@@ -338,7 +340,20 @@ const actions: Record<string, (ctx: Ctx, args: any) => Promise<any>> = {
     const row = await insert(ctx, "projects", { name: String(args.name).slice(0, 80), description: String(args.description ?? "").slice(0, 200) });
     return { id: row.id };
   },
-  async deleteProject(ctx, args) { await remove(ctx, "projects", args.projectId); return { ok: true }; },
+  async deleteProject(ctx, args) {
+    const project = await one(ctx, "projects", args.projectId);
+    if (!project) return { ok: true };
+    // FKs only set chats/roadmaps project_id to null, leaving orphans in
+    // Recent/roadmaps. Delete everything belonging to the project first.
+    for (const rm of (await rows(ctx, "roadmaps")).filter((r) => r.project_id === project.id)) {
+      const nodeIds = new Set((await rows(ctx, "roadmap_nodes")).filter((n) => n.roadmap_id === rm.id).map((n) => n.id));
+      for (const c of (await rows(ctx, "chats")).filter((c) => c.roadmap_node_id != null && nodeIds.has(c.roadmap_node_id))) await remove(ctx, "chats", c.id);
+      await remove(ctx, "roadmaps", rm.id);
+    }
+    for (const c of (await rows(ctx, "chats")).filter((c) => c.project_id === project.id)) await remove(ctx, "chats", c.id);
+    for (const f of (await rows(ctx, "files")).filter((f) => f.project_id === project.id)) await remove(ctx, "files", f.id);
+    await remove(ctx, "projects", project.id); return { ok: true };
+  },
   async addFile(ctx, args) {
     const project = await one(ctx, "projects", args.projectId);
     if (!project) throw new Error("Project not found.");
@@ -438,7 +453,12 @@ const actions: Record<string, (ctx: Ctx, args: any) => Promise<any>> = {
     const chat = await insert(ctx, "chats", { project_id: args.projectId ?? null, title, kind: "main" });
     if (args.firstMessage) {
       await insert(ctx, "messages", { chat_id: chat.id, role: "user", content: args.quiz ? `Make a quiz on ${args.firstMessage}` : args.firstMessage });
-      const q = args.explainSimply ? `Is topic ko BAHUT simple language me samjhao: "${args.firstMessage}". Roz ki zindagi ke example se shuru karo, chhote points, end me ek practice sawal.` : args.firstMessage;
+      const explainPrompt = (topic: string) => /\p{Script=Devanagari}/u.test(topic)
+        ? `इस विषय को बहुत सरल भाषा में समझाओ: "${topic}". रोज़ की ज़िंदगी के उदाहरण से शुरू करो, छोटे बिंदु, अंत में एक अभ्यास सवाल।`
+        : /\b(kya|kyun|kaise|samjhao|batao|hai|hota|mujhe|mera|meri|nahi|aur|mein|par|wala|wali)\b/i.test(topic)
+          ? `Is topic ko BAHUT simple Roman Hindi me samjhao: "${topic}". Roz ki zindagi ke example se shuru karo, chhote points, end me ek practice sawal.`
+          : `Explain this topic very simply in English: "${topic}". Start with a daily-life example, use short points, and end with one practice question.`;
+      const q = args.explainSimply ? explainPrompt(args.firstMessage) : args.firstMessage;
       const reply = args.quiz ? await generateQuiz(ctx, args.firstMessage) : await generateReply(ctx, chat, q);
       await insert(ctx, "messages", { chat_id: chat.id, role: "assistant", content: reply });
       await update(ctx, "chats", chat.id, { updated_at: now() });
@@ -458,10 +478,13 @@ const actions: Record<string, (ctx: Ctx, args: any) => Promise<any>> = {
     // Quiz chip inside a lesson/branch must also return the clickable quiz
     // card; topic falls back to the lesson/chat title ("this topic").
     let qt = chat.note_only || chat.file_id != null ? null : quizTopic(args.text);
-    if (qt && /^(one|this|is|topic|ek)$/i.test(qt)) qt = null;
-    if (!qt && !chat.note_only && chat.file_id == null && /\b(quiz|mcq)\b/i.test(args.text) && /(make|banao|bana|create|give|start|chahiye)/i.test(args.text)) {
+    if (genericQuizTopic(qt)) qt = null;
+    if (!qt && !chat.note_only && chat.file_id == null && /\b(quiz|mcq)\b/i.test(args.text) && /(make|banao|bana|create|give|start|chahiye|test)/i.test(args.text)) {
       const node = chat.roadmap_node_id ? await one(ctx, "roadmap_nodes", chat.roadmap_node_id) : null;
-      qt = String(node?.title || chat.title || "").replace(/^\d+(\.\d+)*\s+/, "").trim().slice(0, 80) || null;
+      // Lesson quiz must be about the actual subtopic, never "this topic".
+      qt = node ? `${node.title}${node.summary ? ` — ${node.summary}` : ""}`.slice(0, 160)
+        : String(chat.title || "").replace(/^\d+(\.\d+)*\s+/, "").trim().slice(0, 80) || null;
+      if (genericQuizTopic(qt)) qt = null;
     }
     const reply = qt ? await generateQuiz(ctx, qt) : await generateReply(ctx, chat, args.text);
     const aiMsg = await insert(ctx, "messages", { chat_id: chat.id, role: "assistant", content: reply });
@@ -503,7 +526,8 @@ const actions: Record<string, (ctx: Ctx, args: any) => Promise<any>> = {
         const dupe = usable.find((r) => args.chatId && r.chat_id === args.chatId)
           ?? usable.find((r) => args.projectId && r.project_id === args.projectId) ?? usable[0];
         if (dupe) {
-          const nodes = existingNodes.filter((n) => n.roadmap_id === dupe.id && n.code.includes("."));
+          const allNodes = existingNodes.filter((n) => n.roadmap_id === dupe.id);
+          const nodes = allNodes.filter((n) => n.code.includes(".") && !allNodes.some((c) => c.parent_node_id === n.id));
           return { status: "existing", id: dupe.id, demo: false,
             existing: { id: dupe.id, title: dupe.title, goal: dupe.goal, done: nodes.filter((n) => n.done === 1).length, total: nodes.length } };
         }
@@ -608,7 +632,11 @@ const actions: Record<string, (ctx: Ctx, args: any) => Promise<any>> = {
   async renameChecklistItem(ctx, args) { await update(ctx, "checklist_items", args.nodeId, { title: String(args.title).trim().slice(0, 80) }); return { ok: true }; },
   async deleteChecklistItem(ctx, args) { await remove(ctx, "checklist_items", args.nodeId); return { ok: true }; },
   async renameChat(ctx, args) { await update(ctx, "chats", args.chatId, { title: String(args.title).slice(0, 120), updated_at: now() }); return { ok: true }; },
-  async deleteRoadmap(ctx, args) { await remove(ctx, "roadmaps", args.roadmapId); return { ok: true }; },
+  async deleteRoadmap(ctx, args) {
+    const nodeIds = new Set((await rows(ctx, "roadmap_nodes")).filter((n) => n.roadmap_id === args.roadmapId).map((n) => n.id));
+    for (const c of (await rows(ctx, "chats")).filter((c) => c.roadmap_node_id != null && nodeIds.has(c.roadmap_node_id))) await remove(ctx, "chats", c.id);
+    await remove(ctx, "roadmaps", args.roadmapId); return { ok: true };
+  },
   async savePreferences(ctx, args) {
     const { data } = await ctx.db.from("app_settings").select("*").eq("user_id", ctx.userId).maybeSingle();
     const next = { reply_language: "auto", ui_language: args.uiLanguage ?? data?.ui_language ?? "english",
