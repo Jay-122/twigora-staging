@@ -3,7 +3,7 @@ on:
   push: { branches: [main] }
   pull_request:
   schedule: [{ cron: "17 3 * * 1" }]
-permissions: { contents: read, security-events: write }
+permissions: { contents: read, security-events: write, actions: read, pull-requests: read }
 jobs:
   gitleaks:
     runs-on: ubuntu-latest
