@@ -1,16 +1,16 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { StrictMode, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { App, QuizAccountContext } from "./App";
+import { App, DisplayNameContext, QuizAccountContext } from "./App";
 import { AuthGate } from "./AuthGate";
 import { LegalPageView, legalPageFromPath } from "./LegalPages";
 import "./theme.css";
 
 // Keep private cached responses inside the current authenticated account.
-function AccountWorkspace({ accountId }: { accountId: string }) {
+function AccountWorkspace({ accountId, displayName }: { accountId: string; displayName: string }) {
   const [queryClient] = useState(() => new QueryClient());
   return <QueryClientProvider client={queryClient}>
-    <QuizAccountContext.Provider value={accountId}><App /></QuizAccountContext.Provider>
+    <QuizAccountContext.Provider value={accountId}><DisplayNameContext.Provider value={displayName}><App /></DisplayNameContext.Provider></QuizAccountContext.Provider>
   </QueryClientProvider>;
 }
 // /privacy, /terms and /refund are public: they render before the login
@@ -21,7 +21,12 @@ createRoot(document.getElementById("root")!).render(
   <StrictMode>
     {legalPage ? <LegalPageView page={legalPage} /> : (
       <AuthGate>
-        {(session) => <AccountWorkspace key={session.user.id} accountId={session.user.id} />}
+        {(session) => {
+          const meta = session.user.user_metadata ?? {};
+          const displayName = String(meta.display_name || meta.full_name || meta.name || "").trim()
+            || (session.user.email ? session.user.email.split("@")[0] : "");
+          return <AccountWorkspace key={session.user.id} accountId={session.user.id} displayName={displayName} />;
+        }}
       </AuthGate>
     )}
   </StrictMode>,
