@@ -45,6 +45,14 @@ export function AuthGate({ children }: { children: (session: Session) => ReactNo
     if (error) { setMsg(error.message); setBusy(false); }
   }
 
+  async function forgot() {
+    if (!supabase || !email.trim()) { setMsg("Enter your email above first, then tap Forgot password."); return; }
+    setBusy(true); setMsg("");
+    const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), { redirectTo: window.location.origin });
+    setMsg(error ? error.message : "Password reset link sent — check your email inbox.");
+    setBusy(false);
+  }
+
   async function submit() {
     if (!supabase) return;
     setBusy(true); setMsg("");
@@ -72,6 +80,7 @@ export function AuthGate({ children }: { children: (session: Session) => ReactNo
       <button disabled={busy || !email || password.length < 6} onClick={submit}>
         {busy ? "Please wait…" : mode === "up" ? "Create account" : "Sign in"}
       </button>
+      {mode === "in" && <button className="ghost" disabled={busy} onClick={forgot}>Forgot password?</button>}
       <button className="ghost" onClick={() => setMode(mode === "up" ? "in" : "up")}>
         {mode === "up" ? "Already have an account? Sign in" : "New here? Create account"}
       </button>

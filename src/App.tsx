@@ -40,6 +40,26 @@ type View =
   | { type: "dashboard" }
   | { type: "checklist"; range: GoalRange };
 
+function viewToHash(v: View): string {
+  switch (v.type) {
+    case "home": return "#/";
+    case "chat": return v.chatId > 0 ? `#/chat/${v.chatId}` : "#/";
+    case "project": return `#/project/${v.projectId}`;
+    case "roadmap": return `#/roadmap/${v.roadmapId}`;
+    case "checklist": return `#/checklist/${v.range}`;
+    default: return `#/${v.type}`;
+  }
+}
+function hashToView(hash: string): View {
+  const m = hash.replace(/^#\/?/, "").split("/");
+  const id = Number(m[1]);
+  if (m[0] === "chat" && id > 0) return { type: "chat", chatId: id };
+  if (m[0] === "project" && id > 0) return { type: "project", projectId: id };
+  if (m[0] === "roadmap" && id > 0) return { type: "roadmap", roadmapId: id };
+  if (m[0] === "pricing" || m[0] === "settings" || m[0] === "dashboard") return { type: m[0] } as View;
+  if (m[0] === "checklist") return { type: "checklist", range: (["today","week","lastWeek","all"].includes(m[1]) ? m[1] : "week") as GoalRange };
+  return { type: "home" };
+}
 type ProjectItemKind = "chat" | "note" | "upload";
 type ProjectDialog = { projectId: number; kind: ProjectItemKind; file?: FileRow } | { projectId: number; kind: "view"; file: FileRow };
 const projectChats = (data: State | undefined, projectId: number) =>
@@ -379,10 +399,12 @@ function QuizCard({ quiz, messageId }: { quiz: QuizData; messageId: number }) {
     revealAndScroll.current = true;
     setProgress((p) => p.picks.length === p.idx ? { ...p, picks: [...p.picks, i] } : p);
   };
+  const cardRef = useRef<HTMLDivElement>(null);
+  useEffect(() => { cardRef.current?.scrollIntoView({ block: "nearest" }); }, [idx]);
   const next = () => setProgress((p) => p.done || p.picks.length <= p.idx ? p
     : p.idx + 1 >= total ? { ...p, done: true } : { ...p, idx: p.idx + 1 });
   return (
-    <div className="w-full max-w-xl overflow-hidden rounded-3xl border border-[var(--border)] bg-[var(--surface)] shadow-[var(--shadow-card)]">
+    <div ref={cardRef} className="mb-24 w-full max-w-xl scroll-mb-32 overflow-hidden rounded-3xl border border-[var(--border)] bg-[var(--surface)] shadow-[var(--shadow-card)]">
       <div className="flex items-center gap-2.5 border-b border-[var(--border)] px-5 py-3.5">
         <span className="flex h-8 w-8 items-center justify-center rounded-full border border-[var(--accent)]/40 text-[var(--accent)]"><FlaskConical size={16} /></span>
         <span className="min-w-0 flex-1">
@@ -836,7 +858,7 @@ function weeklyFocus(data: State, range: GoalRange = "week", calendar = goalPeri
 
 export function App() {
   const qc = useQueryClient();
-  const [view, setView] = useState<View>({ type: "home" });
+  const [view, setView] = useState<View>(() => typeof window !== "undefined" ? hashToView(window.location.hash) : { type: "home" });
   const [subChatId, setSubChatId] = useState<number | null>(null);
   const [subParentMsgId, setSubParentMsgId] = useState<number | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -846,6 +868,7 @@ export function App() {
   const [showNewProject, setShowNewProject] = useState(false);
   const [showSearch, setShowSearch] = useState(false);
   const [focusRange, setFocusRange] = useState<GoalRange>("week");
+  const [homeMode, setHomeMode] = useState<"quiz" | null>(null);
   const [subFullscreen, setSubFullscreen] = useState(false);
   const [roadmapFor, setRoadmapFor] = useState<{ projectId: number | null; chatId: number | null } | null>(null);
   const [roadmapChoice, setRoadmapChoice] = useState<{
@@ -875,6 +898,15 @@ export function App() {
     const id = setTimeout(() => setNotice(""), 4200);
     return () => clearTimeout(id);
   }, [notice]);
+  useEffect(() => {
+    const h = viewToHash(view);
+    if (window.location.hash !== h) window.history.pushState(null, "", h);
+  }, [view]);
+  useEffect(() => {
+    const onPop = () => { setView(hashToView(window.location.hash)); setSubChatId(null); setSubParentMsgId(null); };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
   useEffect(() => {
     const onKey = (e: globalThis.KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); setShowSearch(true); }
@@ -916,6 +948,7 @@ export function App() {
   });
   const deleteChat = useMutation({
     mutationFn: (chatId: number) => api.deleteChat({ chatId }),
+    onMutate: (chatId) => { qc.setQueryData(["state"], (old: any) => old ? { ...old, chats: old.chats.filter((c: any) => c.id !== chatId) } : old); },
     onSuccess: () => { invalidate(); setView({ type: "home" }); setSubChatId(null); setNotice(L("Chat deleted.","Chat delete ho gayi.","चैट हटा दी गई।")); },
     onError: onErr,
   });
@@ -924,6 +957,9 @@ export function App() {
   const deleteSidebarItem = useMutation({
     mutationFn: (item: { kind: "project" | "roadmap"; id: number }) =>
       item.kind === "project" ? api.deleteProject({ projectId: item.id }) : api.deleteRoadmap({ roadmapId: item.id }),
+    onMutate: (item) => { setSidebarDelete(null); qc.setQueryData(["state"], (old: any) => old ? (item.kind === "project"
+      ? { ...old, projects: old.projects.filter((x: any) => x.id !== item.id), chats: old.chats.filter((c: any) => c.projectId !== item.id), files: old.files.filter((f: any) => f.projectId !== item.id), roadmaps: old.roadmaps.filter((r: any) => r.projectId !== item.id) }
+      : { ...old, roadmaps: old.roadmaps.filter((r: any) => r.id !== item.id), roadmapNodes: old.roadmapNodes.filter((n: any) => n.roadmapId !== item.id) }) : old); },
     onSuccess: (_r, item) => {
       invalidate(); setSidebarDelete(null); setSidebarOpen(false);
       if ((item.kind === "project" && view.type === "project" && view.projectId === item.id)
@@ -1093,12 +1129,13 @@ export function App() {
       text = [`Roadmap: ${item.name}`, "", ...nodes.map((n) => `${n.parentId ? "  " : ""}${n.code} ${n.title}${n.done ? " ✓" : ""}`)].join("\n");
     }
     try {
-      if (navigator.share) { await navigator.share({ title: item.name, text }); setNotice(`${item.kind === "project" ? "Project" : "Roadmap"} shared.`); return; }
-      throw new Error("no-web-share");
-    } catch (e) {
-      if (e instanceof DOMException && e.name === "AbortError") return;
-      try { await navigator.clipboard.writeText(text); setNotice(`${item.kind === "project" ? "Project" : "Roadmap"} copied — paste it anywhere to share.`); }
-      catch { setNotice("Share failed — clipboard is blocked in this browser."); }
+      await navigator.clipboard.writeText(text);
+      setNotice(`${item.kind === "project" ? "Project" : "Roadmap"} copied — paste it anywhere to share.`);
+    } catch {
+      if (navigator.share) {
+        try { await navigator.share({ title: item.name, text }); setNotice(`${item.kind === "project" ? "Project" : "Roadmap"} shared.`); }
+        catch (e) { if (!(e instanceof DOMException && e.name === "AbortError")) setNotice("Share failed in this browser."); }
+      } else setNotice("Share failed — clipboard is blocked in this browser.");
     }
   };
 
@@ -1361,7 +1398,7 @@ export function App() {
               onRoadmap={(id) => go({ type: "roadmap", roadmapId: id })}
               range={focusRange} onRange={setFocusRange}
               onChecklist={() => go({ type: "checklist", range: focusRange })}
-              onCreateRoadmap={() => setRoadmapFor({ projectId: null, chatId: null })} />
+              initialMode={homeMode} onCreateRoadmap={() => setRoadmapFor({ projectId: null, chatId: null })} />
           )}
           {data && view.type === "project" && (
             <ProjectView data={data} projectId={view.projectId} invalidate={invalidate} onErr={onErr} onBack={() => go({ type: "home" })}
@@ -1409,7 +1446,7 @@ export function App() {
               onProject={(id) => go({ type: "project", projectId: id })}
               onChat={(id) => go({ type: "chat", chatId: id })}
               onSearch={() => setShowSearch(true)}
-              onHome={() => go({ type: "home" })} />
+              onHome={() => go({ type: "home" })} onQuiz={() => { setHomeMode("quiz"); go({ type: "home" }); }} />
           )}
           {data && view.type === "checklist" && (
             <ChecklistView data={data} range={view.range} onBack={() => go({ type: "home" })} onNotice={setNotice} />
@@ -1467,7 +1504,7 @@ export function App() {
       {sidebarDelete && (
         <Modal title={sidebarDelete.kind === "project" ? "Delete project?" : "Delete roadmap?"} onClose={() => setSidebarDelete(null)}>
           <p className="text-[15px] leading-relaxed text-zinc-200">
-            Delete <strong className="text-white">{sidebarDelete.name}</strong>? This cannot be undone.
+            Delete <strong className="text-white">{sidebarDelete.name}</strong>? {sidebarDelete.kind === "project" ? "Its chats, files, notes and roadmaps will also be deleted." : "Its lessons and lesson chats will also be deleted."} This cannot be undone.
           </p>
           <div className="mt-5 flex gap-2">
             <button type="button" disabled={deleteSidebarItem.isPending}
@@ -1693,18 +1730,18 @@ function ChecklistView({ data, range, onBack, onNotice }: { data: State; range: 
   );
 }
 
-function HomeView({ data, t, busy, coversBusy, range, onRange, onAsk, onProject, onChat, onNewProject, onNotice, onRoadmap, onCreateRoadmap, onChecklist }: {
+function HomeView({ data, t, busy, coversBusy, range, onRange, onAsk, onProject, onChat, onNewProject, onNotice, onRoadmap, onCreateRoadmap, onChecklist, initialMode }: {
   data: State; t: Strings; busy: boolean; coversBusy: boolean; onNotice: (t: string) => void;
   onAsk: (t: string, projectId: number | null, explainSimply?: boolean, quiz?: boolean) => void;
   onProject: (id: number) => void; onChat: (id: number) => void; onNewProject: () => void;
   range: GoalRange; onRange: (range: GoalRange) => void;
-  onRoadmap: (id: number) => void; onCreateRoadmap: () => void; onChecklist: () => void;
+  onRoadmap: (id: number) => void; onCreateRoadmap: () => void; onChecklist: () => void; initialMode?: "quiz" | null;
 }) {
   // Quick-action cards NEVER auto-send and never pick a topic/project.
   // Click = instant mode chip + focused composer (no network, no freeze);
   // the AI call happens only when the user types and sends.
   type HomeMode = "explain" | "summary" | "quiz";
-  const [mode, setMode] = useState<HomeMode | null>(null);
+  const [mode, setMode] = useState<HomeMode | null>(initialMode ?? null);
   const [summaryProjectId, setSummaryProjectId] = useState<number | null>(null);
   const [focusSignal, setFocusSignal] = useState(0);
   const [showAll, setShowAll] = useState(false);
@@ -2156,9 +2193,9 @@ function HomeView({ data, t, busy, coversBusy, range, onRange, onAsk, onProject,
   );
 }
 
-function DashboardView({ data, onRoadmap, onProject, onChat, onSearch, onHome }: {
+function DashboardView({ data, onRoadmap, onProject, onChat, onSearch, onHome, onQuiz }: {
   data: State; onRoadmap: (id: number) => void; onProject: (id: number) => void;
-  onChat: (id: number) => void; onSearch: () => void; onHome: () => void;
+  onChat: (id: number) => void; onSearch: () => void; onHome: () => void; onQuiz: () => void;
 }) {
   const stats = activityStats(data);
   const now = useGoalClock();
@@ -2358,7 +2395,7 @@ function DashboardView({ data, onRoadmap, onProject, onChat, onSearch, onHome }:
             {quizChats.length === 0 ? (
               <div className="mt-4">
                 <p className="text-[13.5px] leading-relaxed text-[var(--dim)]">No quiz yet. Make a five-question quiz from Home.</p>
-                <button type="button" onClick={onHome} className={`${limeBtn} mt-4`}><CheckCircle2 size={15} /> Make quiz</button>
+                <button type="button" onClick={onQuiz} className={`${limeBtn} mt-4`}><CheckCircle2 size={15} /> Make quiz</button>
               </div>
             ) : (
               <ul className="mt-3 divide-y divide-[var(--border)]">
@@ -2496,7 +2533,8 @@ function ProjectView({ data, projectId, invalidate, onErr, onChat, onAsk, busy, 
             <p className="mt-2 font-mono text-xs text-[var(--dim)]">{files.length} {files.length === 1 ? "item" : "items"} · {chats.length} {chats.length === 1 ? "chat" : "chats"}</p>
           </div>
           {confirmDelete ? (
-            <span className="flex gap-2">
+            <span className="flex flex-wrap items-center gap-2">
+              <span className="text-sm font-semibold text-red-300">Chats, files, notes and roadmaps in this project will also be deleted. This cannot be undone.</span>
               <button type="button" disabled={deleteProject.isPending} onClick={() => deleteProject.mutate()} className="rounded-full bg-red-500 px-4 py-2.5 font-bold text-white disabled:opacity-60">{deleteProject.isPending ? "Deleting…" : L("Yes, delete","Pakka delete karo","हाँ, हटाएँ")}</button>
               <button type="button" onClick={() => setConfirmDelete(false)} className={ghostBtn}>{L("Cancel","Cancel","रद्द करें")}</button>
             </span>
@@ -2786,6 +2824,15 @@ function SaveReplyToNote({ message, chat, files, onClose, onSaved }: {
     mutationFn: () => api.appendReplyToNote({ noteId: selected, messageId: message.id, content: draft.trim() }),
     onSuccess: onSaved,
   });
+  const createAndSave = useMutation({
+    mutationFn: async () => {
+      const projectId = chat.projectId ?? files[0]?.projectId;
+      if (!projectId) throw new Error("Create a project first, then save this reply to a note in it.");
+      const note = await api.createNote({ projectId, title: "Saved replies", content: draft.trim() });
+      return note;
+    },
+    onSuccess: onSaved,
+  });
   return (
     <Modal title="Save reply to note" onClose={onClose}>
       <label className="block text-sm font-semibold text-white" htmlFor="reply-note">Choose an existing note</label>
@@ -2793,14 +2840,20 @@ function SaveReplyToNote({ message, chat, files, onClose, onSaved }: {
         <option value="">Select a note</option>
         {notes.map((n) => <option value={n.id} key={n.id}>{n.name}</option>)}
       </select>
-      {notes.length === 0 && <p className="mt-2 text-sm text-[var(--dim)]">Create a note in a project first.</p>}
+      {notes.length === 0 && <p className="mt-2 text-sm text-[var(--dim)]">No note yet — create one below and this reply will be saved in it.</p>}
       <label className="mt-4 block text-sm font-semibold text-white" htmlFor="reply-note-content">Preview and edit text to append</label>
       <textarea id="reply-note-content" value={draft} maxLength={60000} rows={7} onChange={(e) => setDraft(e.target.value)} className={`${inputCls} mt-2 resize-y`} />
       <p className="mt-2 text-sm text-[var(--dim)]">This adds to the end of the note. It does not replace existing text.</p>
-      {append.error && <p role="alert" className="mt-3 rounded-2xl bg-red-400/10 px-3.5 py-2.5 text-sm text-red-200">{append.error.message}</p>}
-      <button type="button" disabled={!selected || !draft.trim() || append.isPending} onClick={() => append.mutate()} className={`${limeBtn} mt-5 w-full`}>
-        {append.isPending ? "Saving…" : "Append to note"}
-      </button>
+      {(append.error || createAndSave.error) && <p role="alert" className="mt-3 rounded-2xl bg-red-400/10 px-3.5 py-2.5 text-sm text-red-200">{(append.error || createAndSave.error)?.message}</p>}
+      {notes.length === 0 ? (
+        <button type="button" disabled={!draft.trim() || createAndSave.isPending} onClick={() => createAndSave.mutate()} className={`${limeBtn} mt-5 w-full`}>
+          {createAndSave.isPending ? "Creating note…" : "Create note and save reply"}
+        </button>
+      ) : (
+        <button type="button" disabled={!selected || !draft.trim() || append.isPending} onClick={() => append.mutate()} className={`${limeBtn} mt-5 w-full`}>
+          {append.isPending ? "Saving…" : "Append to note"}
+        </button>
+      )}
     </Modal>
   );
 }
@@ -3718,7 +3771,8 @@ function RoadmapView({ data, roadmapId, refreshing, invalidate, onErr, onNotice,
 
             <div className="mt-8">
               {confirmDelete ? (
-                <span className="flex gap-2">
+                <span className="flex flex-wrap items-center gap-2">
+                  <span className="text-sm font-semibold text-red-300">Lessons and lesson chats will also be deleted. This cannot be undone.</span>
                   <button type="button" disabled={del.isPending} onClick={() => del.mutate()} className="rounded-full bg-red-500 px-4 py-2.5 font-bold text-white disabled:opacity-60">{del.isPending ? "Deleting…" : L("Yes, delete roadmap","Pakka roadmap delete karo","हाँ, रोडमैप हटाएँ")}</button>
                   <button type="button" onClick={() => setConfirmDelete(false)} className={ghostBtn}>{L("Cancel","Cancel","रद्द करें")}</button>
                 </span>
@@ -3766,7 +3820,7 @@ function PricingView() {
       <div className="mx-auto w-full min-w-0 max-w-3xl">
         <h1 className="text-3xl font-extrabold leading-tight tracking-tight text-white sm:text-4xl">{L("Simple pricing, ","Simple pricing, ","सरल मूल्य, ")}<span className="text-[var(--accent)]">{L("student-friendly","student-friendly","छात्रों के लिए")}</span></h1>
         <p className="mt-3 text-[15px] text-[var(--dim)]">
-          <span className="font-semibold text-amber-300">{L("Demo pricing — payment is not live yet.","Demo pricing — payment abhi live nahi.","डेमो मूल्य — भुगतान अभी लाइव नहीं है।")}</span>{" "}
+          <span className="font-semibold text-amber-300">{L("Plans preview — paid plans coming soon.","Plan preview — paid plan jald aa raha hai.","डेमो मूल्य — भुगतान अभी लाइव नहीं है।")}</span>{" "}
           {L("This is only a plan preview; no money will be charged.","Ye sirf plan ka preview hai, koi paisa nahi katega.","यह सिर्फ़ प्लान का पूर्वावलोकन है, कोई पैसा नहीं कटेगा।")}
         </p>
 
@@ -3815,7 +3869,7 @@ function PricingView() {
             {L("Payment is not connected yet — so we will not ask for","Bhai, payment abhi judaa nahi hai — isliye yahan","भुगतान अभी जुड़ा नहीं है — इसलिए यहाँ")} <strong className="text-white">{L("any card details","koi card detail nahi mangenge","कोई कार्ड विवरण नहीं माँगेंगे")}</strong> {L("and no money will be charged.","aur koi paisa nahi katega.","और कोई पैसा नहीं कटेगा।")}
           </p>
           <div className="mt-4 space-y-2.5 rounded-2xl bg-[var(--surface2)] p-4 text-sm leading-relaxed text-[var(--dim)]">
-            <p><span className="font-bold text-white">{L("Next step:","Next step:","अगला कदम:")}</span> {L("Connect Razorpay (or another payment gateway) — with KYC, bank account and webhook setup.","Razorpay (ya koi payment gateway) connect karna hoga — KYC, bank account aur webhook setup ke saath.","Razorpay (या कोई भुगतान गेटवे) जोड़ना होगा — KYC, बैंक खाते और वेबहुक सेटअप के साथ।")}</p>
+            <p>{L("Paid plans are coming soon. You can keep using Twigora free for now.","Paid plan jald aa raha hai. Abhi Twigora free me use karte raho.","पेड प्लान जल्द आ रहा है। अभी Twigora मुफ़्त में इस्तेमाल करते रहें।")}</p>
             <p>{L("After that, real subscriptions run via UPI / card and Pro features unlock on the account.","Uske baad UPI / card se real subscription chalega, aur Pro features account par unlock honge.","उसके बाद UPI / कार्ड से असली सदस्यता चलेगी, और Pro सुविधाएँ खाते पर खुलेंगी।")}</p>
             <p>{L("Until then, try everything on the Free plan — sub-chats too.","Tab tak Free plan me sab kuch try karo — sub-chats bhi.","तब तक मुफ़्त प्लान में सब कुछ आज़माएँ — सब-चैट भी।")}</p>
           </div>
