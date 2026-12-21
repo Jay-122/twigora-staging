@@ -61,7 +61,11 @@ test.describe("Twigora public link", () => {
     await expect(page.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
   });
 
-  const legalPages = [["/privacy", "Privacy Policy"], ["/terms", "Terms of Use"], ["/refund", "Refund Policy"]];
+  const legalPages = [
+    ["/privacy", "Privacy Policy"],
+    ["/terms", "Terms of Use"],
+    ["/refund", "Refund Policy"],
+  ];
 
   for (const [path, heading] of legalPages) {
     test("legal page " + path + " loads", async ({ page }) => {
