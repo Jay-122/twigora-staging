@@ -4,7 +4,7 @@ import { supabase } from "./supabase";
 import type { GoalItem } from "./goalPeriods";
 
 export type Project = { id: number; name: string; description: string; fileCount: number; chatCount: number; createdAt: string; imageUrl: string | null };
-export type ChatRow = { id: number; projectId: number | null; title: string; kind: "main" | "sub"; parentMessageId: number | null; parentChatId: number | null; roadmapNodeId: number | null; messageCount: number; updatedAt: string; noteId?: number | null; noteOnly?: boolean; fileId?: number | null; fileOnly?: boolean };
+export type ChatRow = { id: number; projectId: number | null; title: string; kind: "main" | "sub"; parentMessageId: number | null; parentChatId: number | null; roadmapNodeId: number | null; messageCount: number; updatedAt: string; hasQuiz?: boolean; noteId?: number | null; noteOnly?: boolean; fileId?: number | null; fileOnly?: boolean };
 export type FileRow = { id: number; projectId: number; name: string; fileType: string; content: string; createdAt: string; noteVersion?: number };
 export type Roadmap = { id: number; projectId: number | null; chatId: number | null; title: string; goal: string; updatedAt: string; imageUrl: string | null };
 export type RoadmapNode = { id: number; roadmapId: number; parentNodeId: number | null; code: string; title: string; summary: string; done: boolean; branchChatId: number | null };
