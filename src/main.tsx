@@ -3,6 +3,7 @@ import { StrictMode, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { App, QuizAccountContext } from "./App";
 import { AuthGate } from "./AuthGate";
+import { LegalPageView, legalPageFromPath } from "./LegalPages";
 import "./theme.css";
 
 // Keep private cached responses inside the current authenticated account.
@@ -12,10 +13,16 @@ function AccountWorkspace({ accountId }: { accountId: string }) {
     <QuizAccountContext.Provider value={accountId}><App /></QuizAccountContext.Provider>
   </QueryClientProvider>;
 }
+// /privacy, /terms and /refund are public: they render before the login
+// gate so anyone (including payment reviewers) can read them signed out.
+const legalPage = legalPageFromPath(window.location.pathname);
+
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <AuthGate>
-      {(session) => <AccountWorkspace key={session.user.id} accountId={session.user.id} />}
-    </AuthGate>
+    {legalPage ? <LegalPageView page={legalPage} /> : (
+      <AuthGate>
+        {(session) => <AccountWorkspace key={session.user.id} accountId={session.user.id} />}
+      </AuthGate>
+    )}
   </StrictMode>,
 );

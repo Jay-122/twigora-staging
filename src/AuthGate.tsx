@@ -59,6 +59,11 @@ export function AuthGate({ children }: { children: (session: Session) => ReactNo
       <button className="ghost" onClick={() => setMode(mode === "up" ? "in" : "up")}>
         {mode === "up" ? "Already have an account? Sign in" : "New here? Create account"}
       </button>
+      <nav aria-label="Policy pages" style={{ display: "flex", justifyContent: "center", gap: 16, fontSize: 13 }}>
+        <a href="/privacy" style={{ color: "#aba698" }}>Privacy</a>
+        <a href="/terms" style={{ color: "#aba698" }}>Terms</a>
+        <a href="/refund" style={{ color: "#aba698" }}>Refunds</a>
+      </nav>
     </Shell>
   );
 }
