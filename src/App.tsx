@@ -887,8 +887,22 @@ export function App() {
   const createChat = useMutation({
     mutationFn: (a: { projectId: number | null; firstMessage: string; explainSimply?: boolean; quiz?: boolean }) =>
       api.createChat({ projectId: a.projectId, title: "New chat", firstMessage: a.firstMessage, explainSimply: a.explainSimply ?? false, quiz: a.quiz ?? false }),
-    onSuccess: (r) => { invalidate(); setView({ type: "chat", chatId: r.id }); setSubChatId(null); },
-    onError: onErr,
+    onMutate: (a) => {
+      if (a.firstMessage) return undefined;
+      const tempId = -Date.now();
+      qc.setQueryData(["chat", tempId], { chat: { id: tempId, title: "New chat", projectId: a.projectId, kind: "main", parentChatId: null, parentMessageId: null, messageCount: 0, updatedAt: new Date().toISOString() }, messages: [] });
+      setView({ type: "chat", chatId: tempId }); setSubChatId(null); setSidebarOpen(false);
+      return { tempId };
+    },
+    onSuccess: (r, _a, ctx) => {
+      void qc.invalidateQueries({ queryKey: ["state"] });
+      if (ctx?.tempId) {
+        const temp = qc.getQueryData<any>(["chat", ctx.tempId]);
+        qc.setQueryData(["chat", r.id], temp ? { ...temp, chat: { ...temp.chat, id: r.id } } : undefined);
+        setView((v) => v.type === "chat" && v.chatId === ctx.tempId ? { type: "chat", chatId: r.id } : v);
+      } else { setView({ type: "chat", chatId: r.id }); setSubChatId(null); }
+    },
+    onError: (e, _a, ctx) => { if (ctx?.tempId) setView({ type: "home" }); onErr(e); },
   });
   const deleteChat = useMutation({
     mutationFn: (chatId: number) => api.deleteChat({ chatId }),
@@ -1126,9 +1140,9 @@ export function App() {
           className="ml-auto flex h-8 w-8 items-center justify-center rounded-lg text-[var(--dim)] hover:bg-[var(--surface2)]"><PanelLeft size={17} /></button>
       </div>
 
-      <button type="button" disabled={createChat.isPending} onClick={() => createChat.mutate({ projectId: null, firstMessage: "" })}
+      <button type="button" onClick={() => createChat.mutate({ projectId: null, firstMessage: "" })}
         className="lime-grad group mt-4 flex min-h-0 w-full items-center gap-2 rounded-2xl px-3.5 py-3 text-[15px] font-bold hover:-translate-y-px hover:brightness-105 disabled:opacity-60">
-        {createChat.isPending ? <Loader2 size={17} className="animate-spin" /> : <Plus size={18} strokeWidth={2.8} />}
+        <Plus size={18} strokeWidth={2.8} />
         <span className="flex-1 text-left">{t.newChat}</span>
       </button>
 
@@ -2948,7 +2962,7 @@ function ChatView({ chatId, data, t, invalidate, onErr, onNotice, onProject, onS
   onRoadmap: () => void; onOpenBranch: (id: number) => void; onRoadmapChip: (topic: string, forceNew?: boolean) => void; roadmapBusy?: boolean;
 }) {
   const qc = useQueryClient();
-  const chat = useQuery({ queryKey: ["chat", chatId], queryFn: () => api.getChat({ chatId }), placeholderData: (prev) => prev, refetchOnWindowFocus: false });
+  const chat = useQuery({ queryKey: ["chat", chatId], queryFn: () => api.getChat({ chatId }), enabled: chatId > 0, placeholderData: (prev) => prev, refetchOnWindowFocus: false });
   const [pendingText, setPendingText] = useState("");
   const [savingReply, setSavingReply] = useState<Msg | null>(null);
   const send = useMutation({
