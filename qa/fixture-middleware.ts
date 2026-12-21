@@ -73,6 +73,18 @@ export function fixture(): Plugin {
           return reply(res, user ? 200 : 401, user || { msg: "Invalid fixture session" });
         }
         if (u.pathname === "/fixture/auth/v1/logout") return reply(res, 204);
+        const adminDelete = u.pathname.match(/^\/fixture\/auth\/v1\/admin\/users\/(.+)$/);
+        if (adminDelete && req.method === "GET" && token === "qa-local-only") {
+          const user = [...users.values()].find((x) => x.id === decodeURIComponent(adminDelete[1]));
+          return reply(res, user ? 200 : 404, user || { msg: "User not found" });
+        }
+        if (adminDelete && req.method === "DELETE" && token === "qa-local-only") {
+          const userId = decodeURIComponent(adminDelete[1]);
+          for (const [email, user] of users) if (user.id === userId) users.delete(email);
+          for (const [t, user] of tokens) if (user.id === userId) tokens.delete(t);
+          for (const [table, list] of tables) tables.set(table, list.filter((row) => row.user_id !== userId));
+          return reply(res, 200, {});
+        }
         if (u.pathname.endsWith("/token") || u.pathname.endsWith("/signup")) {
           const { email, password } = await json(req);
           if (!String(email).endsWith("@example.test") || password !== "TwigoraFixture123")

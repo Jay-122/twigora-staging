@@ -91,6 +91,7 @@ export function AuthGate({ children }: { children: (session: Session) => ReactNo
         <a href="/privacy" style={{ color: "#aba698" }}>Privacy</a>
         <a href="/terms" style={{ color: "#aba698" }}>Terms</a>
         <a href="/refund" style={{ color: "#aba698" }}>Refunds</a>
+        <a href="/help" style={{ color: "#aba698" }}>Help</a>
       </nav>
     </Shell>
   );

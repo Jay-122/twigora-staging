@@ -2,13 +2,14 @@ import bgImage from "./assets/background.webp";
 
 // Public policy pages. These render before AuthGate in main.tsx, so anyone
 // can read them without signing in (needed for users and payment review).
-export type LegalPage = "privacy" | "terms" | "refund";
+export type LegalPage = "privacy" | "terms" | "refund" | "help";
 
 export function legalPageFromPath(pathname: string): LegalPage | null {
   const path = pathname.replace(/\/+$/, "") || "/";
   if (path === "/privacy") return "privacy";
   if (path === "/terms") return "terms";
   if (path === "/refund") return "refund";
+  if (path === "/help") return "help";
   return null;
 }
 
@@ -75,6 +76,24 @@ const PAGES: Record<LegalPage, { title: string; intro: string; sections: [string
       ]],
     ],
   },
+  help: {
+    title: "Help",
+    intro: "Twigora is a study app with chat, sub-chat branches, projects, roadmaps and quizzes. Sign in to use your account; this page is public so anyone can read the basics.",
+    sections: [
+      ["Getting started", [
+        "Ask a question in chat, attach a TXT, Markdown, CSV, JSON or text-based PDF with the paperclip, or make a roadmap for a topic you want to learn.",
+        "Stuck on one answer? Open a sub-chat branch from that point so the main chat stays clean.",
+      ]],
+      ["Account and data", [
+        "Google sign-in is the easiest route right now. Inside the app, Settings has custom instructions, archived chats, Download my data and Delete account.",
+        "Payments are not live yet, so no money is charged in the app.",
+      ]],
+      ["Limits to know", [
+        "AI replies can be wrong — verify important answers. Scanned or image-only PDFs cannot be read yet because Twigora does not do OCR.",
+        "Voice input and read aloud depend on browser support; Chrome works best.",
+      ]],
+    ],
+  },
   refund: {
     title: "Refund Policy",
     intro: "Payments are not live in Twigora yet, so no money is currently charged in the app and there is nothing to refund. This policy explains how refunds will work when paid plans launch.",
@@ -120,6 +139,7 @@ export function LegalPageView({ page }: { page: LegalPage }) {
           <a href="/privacy" style={{ color: "#d8f78a" }}>Privacy Policy</a>
           <a href="/terms" style={{ color: "#d8f78a" }}>Terms of Use</a>
           <a href="/refund" style={{ color: "#d8f78a" }}>Refund Policy</a>
+        <a href="/help" style={{ color: "#d8f78a" }}>Help</a>
           <a href="/" style={{ color: "#d8f78a" }}>Open Twigora</a>
         </nav>
       </main>
