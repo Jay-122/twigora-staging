@@ -28,8 +28,8 @@ export default tseslint.config(
     },
   },
   {
-    files: ["api/**/*.ts", "tests/**/*.ts", "scripts/**/*.mjs", "*.config.{js,ts}"],
-    languageOptions: { globals: globals.node },
+    files: ["api/**/*.ts", "tests/**/*.ts", "e2e/**/*.ts", "scripts/**/*.mjs", "*.config.{js,ts}"],
+    languageOptions: { globals: { ...globals.node, ...globals.browser } },
     rules: {
       "@typescript-eslint/no-explicit-any": "warn",
       "@typescript-eslint/no-unused-vars": ["warn", { argsIgnorePattern: "^_", varsIgnorePattern: "^_" }],
