@@ -14,8 +14,13 @@ export function configuredAi(env: Record<string, string | undefined>): AiConfig 
 }
 
 export function suppliedAiConfig(provider: unknown, key: unknown, model: unknown): AiConfig | null {
-  if ((provider !== "groq" && provider !== "gemini")
-      || typeof key !== "string" || !key.trim()
-      || typeof model !== "string" || !model.trim()) return null;
+  if (
+    (provider !== "groq" && provider !== "gemini") ||
+    typeof key !== "string" ||
+    !key.trim() ||
+    typeof model !== "string" ||
+    !model.trim()
+  )
+    return null;
   return { provider, apiKey: key.trim(), model: model.trim(), source: "personal" };
 }

@@ -106,7 +106,7 @@ test("Twigora’s action handler with local auth and data fixtures",async t=>{
   await t.test("roadmap lesson emits content and progress round-trips",async()=>{node=(await action("getState")).roadmapNodes.find((r:any)=>r.roadmapId===rm&&r.code==="1.1").id;const a=await action("openRoadmapNode",{nodeId:node});assert.match((await action("getChat",{chatId:a.id})).messages[0].content,/Exercises/);await action("toggleNodeDone",{nodeId:node,done:true});assert.ok((await action("getState")).roadmapNodes.find((r:any)=>r.id===node).done);});
   await t.test("checklist add/rename/toggle/delete",async()=>{goal=(await action("addChecklistItem",{title:"Practice two questions"})).id;await action("renameChecklistItem",{nodeId:goal,title:"Practice three questions"});await action("toggleChecklistItem",{nodeId:goal,done:true});assert.ok((await action("getState")).checklistItems.some((r:any)=>r.id===goal&&r.title==="Practice three questions"&&r.done));await action("deleteChecklistItem",{nodeId:goal});assert.ok(!(await action("getState")).checklistItems.some((r:any)=>r.id===goal));});
   await t.test("quiz returns the promised five questions, labeled as demo",async()=>{const a=await action("createChat",{firstMessage:"Trees",quiz:true});const m=(await action("getChat",{chatId:a.id})).messages[1].content;assert.match(m,/^\x60\x60\x60quiz/);const quiz=JSON.parse(m.split("\n")[1]);assert.equal(quiz.questions.length,5);assert.equal(quiz.demo,true);assert.match(quiz.questions[0].q,/Demo/);});
-  await t.test("theme and display language persist to server state",async()=>{await action("savePreferences",{theme:"light",uiLanguage:"hindi"});assert.deepEqual((await action("getState")).prefs,{theme:"light",uiLanguage:"hindi",replyLanguage:"auto",customInstructions:""});});
+  await t.test("theme and display language persist to server state",async()=>{await action("savePreferences",{theme:"light",uiLanguage:"hindi"});assert.deepEqual((await action("getState")).prefs,{theme:"light",uiLanguage:"hindi",replyLanguage:"auto",customInstructions:"",plugins:[]});});
   await t.test("Today and This week persist independently and retain their period",async()=>{
     const dailyId=(await action("addChecklistItem",{title:"Read 5 pages",period:"day",timeZone:"Asia/Kolkata"})).id;
     const weeklyId=(await action("addChecklistItem",{title:"Finish heaps revision",period:"week",timeZone:"Asia/Kolkata"})).id;
@@ -235,6 +235,8 @@ test("Twigora’s action handler with local auth and data fixtures",async t=>{
     await action("updateChatFlags",{chatId:chat,archived:false});
     await action("savePreferences",{customInstructions:"Always explain in simple Hinglish with one example."});
     assert.equal((await action("getState")).prefs.customInstructions,"Always explain in simple Hinglish with one example.");
+    await action("savePreferences",{plugins:["exam-coach","not-a-plugin","exam-coach"]});
+    assert.deepEqual((await action("getState")).prefs.plugins,["exam-coach"]);
     const attached=await action("createChat",{firstMessage:"Summarise this",attachments:[{name:"notes.txt",fileType:"txt",content:"Photosynthesis converts light into chemical energy."}]});
     const attachedChat=await action("getChat",{chatId:attached.id});
     assert.match(attachedChat.messages[0].content,/\[Attached file: notes\.txt\]/);

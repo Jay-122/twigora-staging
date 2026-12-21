@@ -10,7 +10,10 @@ export function normalizeRoadmapGoal(goal: string): string {
   t = t
     .replace(/[.!?,]+/g, " ")
     // Multi-word phrases first, before single-word stripping breaks them.
-    .replace(/\b(not the one in roadmap|not the one|not that one|purana wala nahi|wahi wala nahi|want to learn|i want to|seekhna hai|sikhna hai|padhna hai|road\s*map|study plan|learning plan)\b/g, " ")
+    .replace(
+      /\b(not the one in roadmap|not the one|not that one|purana wala nahi|wahi wala nahi|want to learn|i want to|seekhna hai|sikhna hai|padhna hai|road\s*map|study plan|learning plan)\b/g,
+      " ",
+    )
     .replace(/\b(please|pls|bhai|hi|hello|hey|namaste)\b/g, " ")
     .replace(/\b(make|create|give|build|banao|bana|do|de|chahiye|want|wanna|need)\b/g, " ")
     .replace(/\b(a|an|the|ek|mera|meri|mere|mujhe|muje|i|me|my|to|not|one|that|this|in|wala|wali|nahi)\b/g, " ")
@@ -31,7 +34,9 @@ export function normalizeRoadmapGoal(goal: string): string {
 
 /** Explicit "new / different / not that one" wording forces a fresh roadmap. */
 export function wantsNewRoadmap(goal: string): boolean {
-  return /\b(new|another|different|alag|naya|nayi|dusra|doosra|second|not the|not that|purana nahi|wahi nahi)\b/i.test(goal);
+  return /\b(new|another|different|alag|naya|nayi|dusra|doosra|second|not the|not that|purana nahi|wahi nahi)\b/i.test(
+    goal,
+  );
 }
 
 export function roadmapLevel(goal: string): string | null {

@@ -14,7 +14,8 @@ function titleCaseTopic(raw: string): string {
       if (/^[A-Z0-9]{2,}$/.test(w)) return w; // keep acronyms like SQL, DSA
       if (/^\d+$/.test(w)) return w;
       if (w === "basictoadvanced") return "Basic to Advanced";
-      if (/^[a-z]{2,4}$/.test(w) && ["hld", "lld", "dsa", "sql", "css", "html", "api"].includes(w)) return w.toUpperCase();
+      if (/^[a-z]{2,4}$/.test(w) && ["hld", "lld", "dsa", "sql", "css", "html", "api"].includes(w))
+        return w.toUpperCase();
       return w.charAt(0).toUpperCase() + w.slice(1);
     })
     .join(" ");
@@ -26,7 +27,10 @@ function cleanTopic(raw: string): string {
   t = t
     .replace(/[.!?,]+/g, " ")
     // Multi-word phrases first, before single-word stripping breaks them.
-    .replace(/\b(not the one in roadmap|not the one|not that one|purana wala nahi|wahi wala nahi|want to learn|i want to|seekhna hai|sikhna hai|padhna hai|road\s*map|study plan|learning plan)\b/g, " ")
+    .replace(
+      /\b(not the one in roadmap|not the one|not that one|purana wala nahi|wahi wala nahi|want to learn|i want to|seekhna hai|sikhna hai|padhna hai|road\s*map|study plan|learning plan)\b/g,
+      " ",
+    )
     .replace(/\b(please|pls|bhai|hi|hello|hey|namaste|nothing|kuch|none)\b/g, " ")
     .replace(/\b(make|create|give|build|banao|bana|do|de|chahiye|want|wanna|need)\b/g, " ")
     .replace(/\b(a|an|the|ek|mera|meri|mere|mujhe|muje|i|me|my|to|not|one|that|this|in|wala|wali|nahi)\b/g, " ")
@@ -77,7 +81,8 @@ export function roadmapIntent(text: string, context: string[] = []): RoadmapInte
   const hasLearnWord = /\b(learn|seekhna|sikhna|padhna hai|start learning)\b/.test(lower);
   if (!hasRoadmapWord && !hasLearnWord) return null;
 
-  const forceNew = /\b(new|another|different|alag|naya|nayi|dusra|doosra|second|not the|not that|purana nahi|wahi nahi)\b/.test(lower);
+  const forceNew =
+    /\b(new|another|different|alag|naya|nayi|dusra|doosra|second|not the|not that|purana nahi|wahi nahi)\b/.test(lower);
   const isRange = /\bbasic\s+(?:to|se)\s+advance[ds]?\b/.test(lower);
   const levelMatch = isRange ? null : lower.match(/\b(advanced|advance|beginner|intermediate|expert|exam|crash)\b/);
   const level = levelMatch?.[1] === "advance" ? "advanced" : levelMatch?.[1];
@@ -99,9 +104,14 @@ export function roadmapIntent(text: string, context: string[] = []): RoadmapInte
 
 /** Greeting-only assistant replies get no Sub-chat/Copy action row. */
 export function isGreeting(text: string): boolean {
-  const t = text.replace(/\[\[[^\]]+\]\]/g, " ").replace(/\s+/g, " ").trim();
+  const t = text
+    .replace(/\[\[[^\]]+\]\]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
   if (t.length > 140) return false;
-  return /^(hi|hello|hey|namaste|hii+|helo)\b[!,. ]*((how can i (assist|help)( you)?( today)?|what would you like to (discuss|learn|talk about)( or learn)?( today)?|how are you( doing)?|main (aapki|tumhari) (kya )?(madad|help) kar sakta hoon|kya haal hai|aaj kya (seekhna|padhna) hai)[?.!]?)?\s*(feel free to ask[^.]*\.?)?$/i.test(t);
+  return /^(hi|hello|hey|namaste|hii+|helo)\b[!,. ]*((how can i (assist|help)( you)?( today)?|what would you like to (discuss|learn|talk about)( or learn)?( today)?|how are you( doing)?|main (aapki|tumhari) (kya )?(madad|help) kar sakta hoon|kya haal hai|aaj kya (seekhna|padhna) hai)[?.!]?)?\s*(feel free to ask[^.]*\.?)?$/i.test(
+    t,
+  );
 }
 
 export type ReplyLine =

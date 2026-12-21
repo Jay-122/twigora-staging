@@ -3,7 +3,10 @@ export type GoalRange = "today" | "week" | "lastWeek" | "all";
 export type GoalItem = { id: number; title: string; done: boolean; period: GoalPeriod; periodDate: string };
 export const defaultGoalTimeZone = "Asia/Kolkata";
 export const goalRangeLabels: Record<GoalRange, string> = {
-  today: "Today", week: "This week", lastWeek: "Last week", all: "All time",
+  today: "Today",
+  week: "This week",
+  lastWeek: "Last week",
+  all: "All time",
 };
 
 const formatters = new Map<string, Intl.DateTimeFormat>();
@@ -11,8 +14,12 @@ function dateFormatter(timeZone: string) {
   const cached = formatters.get(timeZone);
   if (cached) return cached;
   const formatter = new Intl.DateTimeFormat("en-CA", {
-    timeZone, calendar: "gregory", numberingSystem: "latn",
-    year: "numeric", month: "2-digit", day: "2-digit",
+    timeZone,
+    calendar: "gregory",
+    numberingSystem: "latn",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
   });
   if (formatters.size >= 32) formatters.clear();
   formatters.set(timeZone, formatter);
@@ -23,8 +30,11 @@ export function localGoalTimeZone(): string {
 }
 export function goalDate(date: Date, timeZone = localGoalTimeZone()): string {
   let formatter: Intl.DateTimeFormat;
-  try { formatter = dateFormatter(timeZone); }
-  catch { formatter = dateFormatter(defaultGoalTimeZone); }
+  try {
+    formatter = dateFormatter(timeZone);
+  } catch {
+    formatter = dateFormatter(defaultGoalTimeZone);
+  }
   const values = Object.fromEntries(formatter.formatToParts(date).map(({ type, value }) => [type, value]));
   return `${values.year}-${values.month}-${values.day}`;
 }
@@ -51,8 +61,11 @@ export function goalPeriodBounds(now = new Date(), timeZone = localGoalTimeZone(
   return { today, week, lastWeek: shiftDate(week, -7) };
 }
 export function selectGoals(goals: GoalItem[], range: GoalRange, calendar = goalPeriodBounds()): GoalItem[] {
-  return goals.filter((goal) =>
-    range === "all" || (range === "today" ? goal.period === "day" : goal.period === "week") &&
-    goal.periodDate === calendar[range],
-  ).sort((a, b) => Number(a.done) - Number(b.done) || b.id - a.id);
+  return goals
+    .filter(
+      (goal) =>
+        range === "all" ||
+        ((range === "today" ? goal.period === "day" : goal.period === "week") && goal.periodDate === calendar[range]),
+    )
+    .sort((a, b) => Number(a.done) - Number(b.done) || b.id - a.id);
 }
