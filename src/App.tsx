@@ -941,12 +941,12 @@ function weeklyFocus(data: State, range: GoalRange = "week", calendar = goalPeri
 // Plugins catalog — every plugin really changes new AI replies (server adds
 // its instruction to the prompt). No fake/dead plugins.
 const PLUGINS = [
-  { id: "exam-coach", name: "Exam Coach", cat: "Exam", desc: "Har jawab ke end me 2 exam-style practice sawal.", tryPrompt: "Photosynthesis samjhao exam ke liye" },
-  { id: "hinglish-tutor", name: "Hinglish Tutor", cat: "Study", desc: "Simple Roman Hindi me samjhata hai, roz ke example ke saath.", tryPrompt: "Gravity kya hoti hai?" },
-  { id: "code-helper", name: "Code Helper", cat: "Code", desc: "Code pehle, phir line-by-line matlab, complexity aur common galti.", tryPrompt: "Binary search ka code likho" },
-  { id: "quiz-master", name: "Quiz Master", cat: "Exam", desc: "Har jawab ke end me ek MCQ — tum option batao.", tryPrompt: "Mughal Empire ke baare me batao" },
-  { id: "revision-planner", name: "Revision Planner", cat: "Study", desc: "Har jawab ke end me aaj ki 3-point revision checklist.", tryPrompt: "Trigonometry ke main formulas batao" },
-  { id: "step-solver", name: "Step Solver", cat: "Study", desc: "Har sawal step-by-step, har step ka reason ke saath.", tryPrompt: "2x + 5 = 15 solve karo" },
+  { id: "exam-coach", name: "Exam Coach", cat: "Exam", desc: "Adds 2 exam-style practice questions at the end of every answer.", tryPrompt: "Explain photosynthesis for my exam" },
+  { id: "hinglish-tutor", name: "Hinglish Tutor", cat: "Study", desc: "Explains in simple Roman Hindi, with everyday examples.", tryPrompt: "What is gravity?" },
+  { id: "code-helper", name: "Code Helper", cat: "Code", desc: "Code first, then a line-by-line explanation, complexity, and common mistakes.", tryPrompt: "Write code for binary search" },
+  { id: "quiz-master", name: "Quiz Master", cat: "Exam", desc: "Adds one MCQ at the end of every answer — you pick the option.", tryPrompt: "Tell me about the Mughal Empire" },
+  { id: "revision-planner", name: "Revision Planner", cat: "Study", desc: "Adds a 3-point revision checklist for today at the end of every answer.", tryPrompt: "Trigonometry ke main formulas batao" },
+  { id: "step-solver", name: "Step Solver", cat: "Study", desc: "Solves every question step by step, with the reason for each step.", tryPrompt: "Solve 2x + 5 = 15" },
 ] as const;
 
 export function App() {
