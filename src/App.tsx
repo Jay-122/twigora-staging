@@ -28,6 +28,7 @@ type ChatRow = State["chats"][number];
 type FileRow = State["files"][number];
 type ChatData = ApiResponse<typeof api, "getChat">;
 type Msg = ChatData["messages"][number];
+function appendMessages(qc:any, chatId:number, msgs:Msg[]){ qc.setQueryData(["chat",chatId],(old:any)=> old?{...old,messages:[...old.messages,...msgs.filter((m:Msg)=>!old.messages.some((x:Msg)=>x.id===m.id))]}:old); }
 
 type View =
   | { type: "home" }
@@ -1068,7 +1069,7 @@ export function App() {
       text = [`Roadmap: ${item.name}`, "", ...nodes.map((n) => `${n.parentId ? "  " : ""}${n.code} ${n.title}${n.done ? " ✓" : ""}`)].join("\n");
     }
     try {
-      if (navigator.share) { await navigator.share({ title: item.name, text }); return; }
+      if (navigator.share) { await navigator.share({ title: item.name, text }); setNotice(`${item.kind === "project" ? "Project" : "Roadmap"} shared.`); return; }
       throw new Error("no-web-share");
     } catch (e) {
       if (e instanceof DOMException && e.name === "AbortError") return;
@@ -2946,13 +2947,14 @@ function ChatView({ chatId, data, t, invalidate, onErr, onNotice, onProject, onS
   activeSubParent: number | null; onDelete: () => void;
   onRoadmap: () => void; onOpenBranch: (id: number) => void; onRoadmapChip: (topic: string, forceNew?: boolean) => void; roadmapBusy?: boolean;
 }) {
+  const qc = useQueryClient();
   const chat = useQuery({ queryKey: ["chat", chatId], queryFn: () => api.getChat({ chatId }), placeholderData: (prev) => prev, refetchOnWindowFocus: false });
   const [pendingText, setPendingText] = useState("");
   const [savingReply, setSavingReply] = useState<Msg | null>(null);
   const send = useMutation({
     mutationFn: (text: string) => api.sendMessage({ chatId, text }),
     onMutate: (text) => setPendingText(text),
-    onSuccess: () => { setPendingText(""); invalidate(); },
+    onSuccess: (r) => { if ((r as any).messages) appendMessages(qc, chatId, (r as any).messages); setPendingText(""); void qc.invalidateQueries({ queryKey: ["state"] }); },
     onError: (e) => { setPendingText(""); onErr(e); },
   });
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -3078,7 +3080,7 @@ function ChatView({ chatId, data, t, invalidate, onErr, onNotice, onProject, onS
           </div>
         </div>
       </div>
-      <ScrollArea count={chat.data?.messages.length ?? 0} busy={send.isPending}>
+      <ScrollArea count={(chat.data?.messages.length ?? 0) + (pendingText ? 1 : 0)} busy={send.isPending}>
         {chat.isPending && (
           <div className="mx-auto w-full max-w-[760px] px-4 py-8 sm:px-6" role="status" aria-label={L("Loading chat","Chat load ho rahi hai","चैट लोड हो रही है")}>
             <div className="skeleton ml-auto h-11 w-2/5 rounded-3xl" />
@@ -3344,7 +3346,7 @@ function SubChatPanel({ chatId, data, t, invalidate, onErr, onNotice, onClose, o
           </nav>
         );
       })()}
-      <ScrollArea count={chat.data?.messages.length ?? 0} busy={send.isPending}>
+      <ScrollArea count={(chat.data?.messages.length ?? 0) + (pendingText ? 1 : 0)} busy={send.isPending}>
         {(chat.isPending || (lessonBusy && !(chat.data?.messages ?? []).some((m) => m.role === "assistant"))) && (
           <LessonLoading code={node?.code} title={node?.title ?? thisChat?.title} />
         )}

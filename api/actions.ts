@@ -454,7 +454,7 @@ const actions: Record<string, (ctx: Ctx, args: any) => Promise<any>> = {
   async sendMessage(ctx, args) {
     const chat = await one(ctx, "chats", args.chatId);
     if (!chat) throw new Error("Chat nahi mila — refresh karo.");
-    await insert(ctx, "messages", { chat_id: chat.id, role: "user", content: String(args.text).slice(0, 8000) });
+    const userMsg = await insert(ctx, "messages", { chat_id: chat.id, role: "user", content: String(args.text).slice(0, 8000) });
     // Quiz chip inside a lesson/branch must also return the clickable quiz
     // card; topic falls back to the lesson/chat title ("this topic").
     let qt = chat.note_only || chat.file_id != null ? null : quizTopic(args.text);
@@ -464,13 +464,13 @@ const actions: Record<string, (ctx: Ctx, args: any) => Promise<any>> = {
       qt = String(node?.title || chat.title || "").replace(/^\d+(\.\d+)*\s+/, "").trim().slice(0, 80) || null;
     }
     const reply = qt ? await generateQuiz(ctx, qt) : await generateReply(ctx, chat, args.text);
-    await insert(ctx, "messages", { chat_id: chat.id, role: "assistant", content: reply });
+    const aiMsg = await insert(ctx, "messages", { chat_id: chat.id, role: "assistant", content: reply });
     const patch: any = { updated_at: now() };
     if (chat.kind === "main" && chat.project_id == null && ["New chat", "Nayi chat", "Chat"].includes(chat.title)) {
       const t = meaningfulTitle(args.text); if (t) patch.title = t;
     }
     await update(ctx, "chats", chat.id, patch);
-    return { ok: true };
+    return { ok: true, messages: [userMsg, aiMsg].map((m:any)=>({id:m.id,role:m.role,content:m.content,createdAt:m.created_at})) };
   },
   async openSubChat(ctx, args) {
     const msg = await one(ctx, "messages", args.messageId);
