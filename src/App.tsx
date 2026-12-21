@@ -1043,31 +1043,66 @@ export function App() {
     </button>
   );
 
+  // ChatGPT-style menu dismissal: outside click or Escape closes it.
+  useEffect(() => {
+    if (!sidebarMenu) return;
+    const onDown = (e: MouseEvent) => {
+      if (!(e.target as HTMLElement).closest("[data-sidebar-menu]")) setSidebarMenu(null);
+    };
+    const onKey = (e: globalThis.KeyboardEvent) => { if (e.key === "Escape") setSidebarMenu(null); };
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => { document.removeEventListener("mousedown", onDown); document.removeEventListener("keydown", onKey); };
+  }, [sidebarMenu]);
+
+  const shareSidebarItem = async (item: { kind: "project" | "roadmap"; id: number; name: string }) => {
+    setSidebarMenu(null);
+    let text = item.name;
+    if (item.kind === "project") {
+      const chats = projectChats(data, item.id);
+      const files = (data?.files ?? []).filter((f) => f.projectId === item.id);
+      text = [`Project: ${item.name}`, "", "Chats:", ...(chats.length ? chats.map((c) => `- ${c.title}`) : ["- (none)"]),
+        "", "Files:", ...(files.length ? files.map((f) => `- ${f.name}`) : ["- (none)"])].join("\n");
+    } else {
+      const nodes = (data?.roadmapNodes ?? []).filter((n) => n.roadmapId === item.id).sort((a, b) => a.id - b.id);
+      text = [`Roadmap: ${item.name}`, "", ...nodes.map((n) => `${n.parentId ? "  " : ""}${n.code} ${n.title}${n.done ? " ✓" : ""}`)].join("\n");
+    }
+    try {
+      if (navigator.share) { await navigator.share({ title: item.name, text }); return; }
+      throw new Error("no-web-share");
+    } catch (e) {
+      if (e instanceof DOMException && e.name === "AbortError") return;
+      try { await navigator.clipboard.writeText(text); setNotice(`${item.kind === "project" ? "Project" : "Roadmap"} copied — paste it anywhere to share.`); }
+      catch { setNotice("Share failed — clipboard is blocked in this browser."); }
+    }
+  };
+
   const sidebarRowMenu = (item: { kind: "project" | "roadmap"; id: number; name: string }, onOpen: () => void) => {
     const open = sidebarMenu?.kind === item.kind && sidebarMenu.id === item.id;
     return (
-      <div className="relative shrink-0">
+      <div className="relative shrink-0" data-sidebar-menu>
         <button type="button" aria-label={`${item.name} options`} title="Options" aria-haspopup="menu" aria-expanded={open}
           onClick={() => setSidebarMenu(open ? null : item)}
           className="flex h-8 w-8 items-center justify-center rounded-lg text-[var(--dim)] hover:bg-[var(--surface2)] hover:text-white">
           <MoreHorizontal size={16} />
         </button>
         {open && (
-          <>
-            <div className="fixed inset-0 z-40" onClick={() => setSidebarMenu(null)} />
-            <div role="menu" aria-label={`${item.name} options menu`}
-              className="sheet-up absolute right-0 top-9 z-50 w-52 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-1.5 shadow-[var(--shadow-lift)]">
-              <button type="button" role="menuitem" onClick={() => { setSidebarMenu(null); onOpen(); }}
-                className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-sm font-medium text-zinc-100 hover:bg-[var(--surface2)]">
-                Open {item.kind}
-              </button>
-              <div className="my-1 border-t border-[var(--border)]" />
-              <button type="button" role="menuitem" onClick={() => { setSidebarMenu(null); setSidebarDelete(item); }}
-                className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-sm font-medium text-red-300 hover:bg-red-400/10">
-                <Trash2 size={15} /> Delete {item.kind}
-              </button>
-            </div>
-          </>
+          <div role="menu" aria-label={`${item.name} options menu`}
+            className="sheet-up absolute right-0 top-9 z-50 w-52 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-1.5 shadow-[var(--shadow-lift)]">
+            <button type="button" role="menuitem" onClick={() => { setSidebarMenu(null); onOpen(); }}
+              className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-sm font-medium text-zinc-100 hover:bg-[var(--surface2)]">
+              Open {item.kind}
+            </button>
+            <button type="button" role="menuitem" onClick={() => void shareSidebarItem(item)}
+              className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-sm font-medium text-zinc-100 hover:bg-[var(--surface2)]">
+              <Share2 size={15} className="text-[var(--dim)]" /> Share
+            </button>
+            <div className="my-1 border-t border-[var(--border)]" />
+            <button type="button" role="menuitem" onClick={() => { setSidebarMenu(null); setSidebarDelete(item); }}
+              className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-sm font-medium text-red-300 hover:bg-red-400/10">
+              <Trash2 size={15} /> Delete {item.kind}
+            </button>
+          </div>
         )}
       </div>
     );
