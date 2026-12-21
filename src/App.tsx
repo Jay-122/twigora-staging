@@ -37,6 +37,7 @@ type View =
   | { type: "pricing" }
   | { type: "roadmap"; roadmapId: number }
   | { type: "settings" }
+  | { type: "profile" }
   | { type: "dashboard" }
   | { type: "checklist"; range: GoalRange };
 
@@ -56,7 +57,7 @@ function hashToView(hash: string): View {
   if (m[0] === "chat" && id > 0) return { type: "chat", chatId: id };
   if (m[0] === "project" && id > 0) return { type: "project", projectId: id };
   if (m[0] === "roadmap" && id > 0) return { type: "roadmap", roadmapId: id };
-  if (m[0] === "pricing" || m[0] === "settings" || m[0] === "dashboard") return { type: m[0] } as View;
+  if (m[0] === "pricing" || m[0] === "settings" || m[0] === "dashboard" || m[0] === "profile") return { type: m[0] } as View;
   if (m[0] === "checklist") return { type: "checklist", range: (["today","week","lastWeek","all"].includes(m[1]) ? m[1] : "week") as GoalRange };
   return { type: "home" };
 }
@@ -331,6 +332,8 @@ const CARD_ICONS: Record<string, ReactNode> = {
 type QuizData = { topic: string; demo?: boolean; questions: { q: string; options: string[]; answer: number; why: string }[] };
 type QuizProgress = { idx: number; picks: number[]; done: boolean };
 export const QuizAccountContext = createContext<string | null>(null);
+export const DisplayNameContext = createContext<string>("");
+function useFirstName() { const n = useContext(DisplayNameContext).trim(); return n ? n.split(/\s+/)[0] : "there"; }
 const emptyQuizProgress = (): QuizProgress => ({ idx: 0, picks: [], done: false });
 
 function readQuizProgress(key: string | null, quiz: QuizData): QuizProgress {
@@ -857,6 +860,7 @@ function weeklyFocus(data: State, range: GoalRange = "week", calendar = goalPeri
 }
 
 export function App() {
+  const displayName = useContext(DisplayNameContext);
   const qc = useQueryClient();
   const [view, setView] = useState<View>(() => typeof window !== "undefined" ? hashToView(window.location.hash) : { type: "home" });
   const [subChatId, setSubChatId] = useState<number | null>(null);
@@ -1197,6 +1201,7 @@ export function App() {
         {navRow(<Search size={17} />, t.search, () => { setSidebarOpen(false); setShowSearch(true); }, "⌘ K")}
         {navRow(<Home size={17} />, "Home", () => go({ type: "home" }), undefined, view.type === "home")}
         {navRow(<LayoutGrid size={17} />, "Dashboard", () => go({ type: "dashboard" }), undefined, view.type === "dashboard")}
+        {navRow(<User size={17} />, "Profile", () => go({ type: "profile" }), undefined, view.type === "profile")}
       </nav>
       </div>
 
@@ -1309,11 +1314,11 @@ export function App() {
       </div>
       <div className="shrink-0 border-t border-[var(--border)] px-3.5 py-3">
         <div className="flex items-center gap-2.5 px-1 pb-1">
-          <button type="button" onClick={() => go({ type: "settings" })} aria-label="Settings"
-            className={`row-hover flex min-w-0 flex-1 items-center gap-2.5 rounded-xl px-1.5 py-1.5 text-left ${view.type === "settings" ? "bg-[#2a3312]" : "hover:bg-[var(--surface2)]"}`}>
+          <button type="button" onClick={() => go({ type: "profile" })} aria-label="Profile"
+            className={`row-hover flex min-w-0 flex-1 items-center gap-2.5 rounded-xl px-1.5 py-1.5 text-left ${view.type === "profile" ? "bg-[#2a3312]" : "hover:bg-[var(--surface2)]"}`}>
             <span className="lime-grad flex h-9 w-9 shrink-0 items-center justify-center rounded-full"><Leaf size={16} strokeWidth={2.4} /></span>
             <span className="min-w-0 flex-1">
-              <span className="block truncate text-[14.5px] font-semibold leading-tight text-white">Jay</span>
+              <span className="block truncate text-[14.5px] font-semibold leading-tight text-white">{displayName || "My account"}</span>
               <span className="block text-[12px] leading-tight text-[var(--dim)]">{t.freePlan}</span>
             </span>
             <ChevronsUpDown size={16} className="shrink-0 text-[var(--dim)]" />
@@ -1353,7 +1358,7 @@ export function App() {
         <section className={`relative flex min-w-0 flex-1 flex-col transition-[padding] duration-300 ${collapsed ? "md:pl-14" : ""}`}>
           <TopBar streak={data ? activityStats(data).streak : 0}
             onMenu={() => setSidebarOpen(true)}
-            onSettings={() => go({ type: "settings" })}
+            onSettings={() => go({ type: "profile" })}
             onDashboard={() => go({ type: "dashboard" })} />
 
           {notice && (
@@ -1452,6 +1457,9 @@ export function App() {
             <ChecklistView data={data} range={view.range} onBack={() => go({ type: "home" })} onNotice={setNotice} />
           )}
           {view.type === "pricing" && <PricingView />}
+          {data && view.type === "profile" && (
+            <ProfileView data={data} onPricing={() => go({ type: "pricing" })} onSettings={() => go({ type: "settings" })} />
+          )}
           {data && view.type === "settings" && (
             <SettingsView data={data} t={t} prefs={prefs} onPrefs={changePrefs} prefsBusy={savePrefs.isPending} invalidate={invalidate} onErr={onErr} onPricing={() => go({ type: "pricing" })} />
           )}
@@ -1737,6 +1745,7 @@ function HomeView({ data, t, busy, coversBusy, range, onRange, onAsk, onProject,
   range: GoalRange; onRange: (range: GoalRange) => void;
   onRoadmap: (id: number) => void; onCreateRoadmap: () => void; onChecklist: () => void; initialMode?: "quiz" | null;
 }) {
+  const firstName = useFirstName();
   // Quick-action cards NEVER auto-send and never pick a topic/project.
   // Click = instant mode chip + focused composer (no network, no freeze);
   // the AI call happens only when the user types and sends.
@@ -1866,7 +1875,7 @@ function HomeView({ data, t, busy, coversBusy, range, onRange, onAsk, onProject,
             {dateLine} <span className="mx-1 text-[var(--dim)]">•</span> Keep growing, one leaf at a time.
           </p>
           <h1 className="rise mt-2 text-[44px] font-extrabold leading-[1.05] tracking-tight text-white sm:text-[50px]">
-            {greetingWord()}, <span className="name-grad">Jay</span>
+            {greetingWord()}, <span className="name-grad">{firstName}</span>
           </h1>
           <p className="mt-3 text-[15.5px] leading-relaxed text-zinc-300">
             What will you focus on today? Twigora is ready to help you learn, plan and build.
@@ -2197,6 +2206,7 @@ function DashboardView({ data, onRoadmap, onProject, onChat, onSearch, onHome, o
   data: State; onRoadmap: (id: number) => void; onProject: (id: number) => void;
   onChat: (id: number) => void; onSearch: () => void; onHome: () => void; onQuiz: () => void;
 }) {
+  const firstName = useFirstName();
   const stats = activityStats(data);
   const now = useGoalClock();
   const focus = weeklyFocus(data, "week", goalPeriodBounds(now));
@@ -2227,7 +2237,7 @@ function DashboardView({ data, onRoadmap, onProject, onChat, onSearch, onHome, o
       <div className="mx-auto w-full max-w-[1180px] pt-4">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
-            <h1 className="text-[30px] font-extrabold tracking-tight text-white sm:text-[34px]">{greetingWord()}, <span className="name-grad">Jay</span></h1>
+            <h1 className="text-[30px] font-extrabold tracking-tight text-white sm:text-[34px]">{greetingWord()}, <span className="name-grad">{firstName}</span></h1>
             <p className="mt-1 text-[14px] text-[var(--dim)]">Here's your learning snapshot for {dateLine}. Keep the momentum going.</p>
           </div>
           <button type="button" onClick={onSearch} aria-label="Search chats, projects and roadmaps"
@@ -3474,6 +3484,73 @@ function SubChatPanel({ chatId, data, t, invalidate, onErr, onNotice, onClose, o
 }
 
 
+function NameEditor() {
+  const current = useContext(DisplayNameContext);
+  const [name, setName] = useState(current);
+  const [msg, setMsg] = useState("");
+  const [busy, setBusy] = useState(false);
+  async function save() {
+    if (!supabase || name.trim().length < 2) return;
+    setBusy(true); setMsg("");
+    const { error } = await supabase.auth.updateUser({ data: { display_name: name.trim(), full_name: name.trim() } });
+    setBusy(false);
+    if (error) setMsg(error.message);
+    else { setMsg("Name saved."); setTimeout(() => window.location.reload(), 600); }
+  }
+  return (
+    <span className="flex w-full flex-wrap items-center gap-2 pt-2">
+      <label className="text-sm font-semibold text-white" htmlFor="display-name">Your name</label>
+      <input id="display-name" type="text" autoComplete="name" value={name} onChange={(e) => setName(e.target.value)}
+        placeholder="e.g. Priya Sharma" className="min-w-0 flex-1 rounded-xl border border-[var(--border)] bg-[var(--surface2)] px-3 py-2 text-sm text-white" />
+      <button type="button" disabled={busy || name.trim().length < 2 || name.trim() === current} onClick={save}
+        className="rounded-full border border-[var(--accent)]/50 bg-[var(--accent)]/[0.08] px-4 py-2 text-sm font-bold text-[var(--accent-soft)] disabled:opacity-50">
+        {busy ? "Saving…" : "Save name"}
+      </button>
+      {msg && <span role="status" className="w-full text-[13px] text-[var(--dim)]">{msg}</span>}
+    </span>
+  );
+}
+
+function ProfileView({ data, onPricing, onSettings }: { data: State; onPricing: () => void; onSettings: () => void }) {
+  const displayName = useContext(DisplayNameContext);
+  const [email, setEmail] = useState("");
+  useEffect(() => { supabase?.auth.getUser().then(({ data: u }) => setEmail(u.user?.email ?? "")); }, []);
+  const chats = data.chats.filter((c) => c.kind === "main" && c.messageCount > 0).length;
+  const usage = data.ai?.usageToday ?? 0;
+  return (
+    <div className="flex-1 overflow-y-auto scroll-slim px-4 pb-10 pt-6 sm:px-8">
+      <div className="mx-auto max-w-2xl">
+        <h1 className="text-3xl font-extrabold tracking-tight text-white">Profile</h1>
+        <p className="mt-1.5 text-[15px] text-[var(--dim)]">Your account, plan and usage.</p>
+        <div className="mt-6 rounded-3xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-[var(--shadow-card)] sm:p-6">
+          <div className="flex flex-wrap items-center gap-4">
+            <span className="lime-grad flex h-16 w-16 items-center justify-center rounded-full text-2xl font-extrabold text-[#141a05]">{(displayName || email || "T").trim().charAt(0).toUpperCase()}</span>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-xl font-extrabold text-white">{displayName || "My account"}</span>
+              <span className="block truncate text-sm text-[var(--dim)]">{email || "…"}</span>
+              <span className="mt-1 inline-block rounded-full border border-[var(--accent)]/50 bg-[var(--accent)]/[0.08] px-3 py-0.5 text-[12.5px] font-bold text-[var(--accent-soft)]">Free plan</span>
+            </span>
+          </div>
+          <NameEditor />
+        </div>
+        <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
+          {[[String(usage), "Questions today"], [String(data.projects.length), "Projects"], [String(data.roadmaps.length), "Roadmaps"], [String(chats), "Chats"]].map(([n, label]) => (
+            <div key={label} className="rounded-3xl border border-[var(--border)] bg-[var(--surface)] p-4 text-center shadow-[var(--shadow-card)]">
+              <span className="block text-2xl font-extrabold text-white">{n}</span>
+              <span className="mt-0.5 block text-[12.5px] font-semibold text-[var(--dim)]">{label}</span>
+            </div>
+          ))}
+        </div>
+        <div className="mt-6 flex flex-wrap gap-2.5">
+          <button type="button" onClick={onPricing} className="rounded-full border border-[var(--accent)]/50 bg-[var(--accent)]/[0.08] px-4 py-2 text-sm font-bold text-[var(--accent-soft)] hover:bg-[var(--accent)] hover:text-[#141a05]">View plan</button>
+          <button type="button" onClick={onSettings} className="rounded-full border border-[var(--border)] px-4 py-2 text-sm font-bold text-[var(--dim)] hover:text-white">Settings</button>
+          <button type="button" onClick={() => supabase?.auth.signOut()} className="rounded-full border border-[var(--border)] px-4 py-2 text-sm font-bold text-[var(--dim)] hover:text-white">Sign out</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function SettingsView({ data, t, prefs, onPrefs, prefsBusy, onPricing }: {
   data: State; t: Strings; prefs: Prefs; onPrefs: (patch: Partial<Prefs>) => void; prefsBusy: boolean;
   invalidate: () => void; onErr: (e: Error) => void; onPricing: () => void;
@@ -3495,6 +3572,7 @@ function SettingsView({ data, t, prefs, onPrefs, prefsBusy, onPricing }: {
               className="rounded-full border border-[var(--accent)]/50 bg-[var(--accent)]/[0.08] px-4 py-2 text-sm font-bold text-[var(--accent-soft)] hover:bg-[var(--accent)] hover:text-[#141a05]">
               {L("View plan","Plan dekho","प्लान देखें")}
             </button>
+            <NameEditor />
             <button type="button" onClick={() => supabase?.auth.signOut()}
               className="rounded-full border border-[var(--border)] px-4 py-2 text-sm font-bold text-[var(--dim)] hover:text-white">
               Sign out

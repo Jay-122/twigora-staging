@@ -9,6 +9,7 @@ export function AuthGate({ children }: { children: (session: Session) => ReactNo
   const [session, setSession] = useState<Session | null>(null);
   const [ready, setReady] = useState(!supabaseConfigured);
   const [mode, setMode] = useState<"in" | "up">("in");
+  const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [msg, setMsg] = useState("");
@@ -57,8 +58,9 @@ export function AuthGate({ children }: { children: (session: Session) => ReactNo
     if (!supabase) return;
     setBusy(true); setMsg("");
     try {
-      const fn = mode === "up" ? supabase.auth.signUp : supabase.auth.signInWithPassword;
-      const { error } = await fn.call(supabase.auth, { email: email.trim(), password });
+      const { error } = mode === "up"
+        ? await supabase.auth.signUp({ email: email.trim(), password, options: { data: { display_name: name.trim(), full_name: name.trim() } } })
+        : await supabase.auth.signInWithPassword({ email: email.trim(), password });
       if (error) setMsg(error.message);
       else if (mode === "up") setMsg("Account created. If email confirmation is on, check your inbox, then sign in.");
     } finally { setBusy(false); }
@@ -74,10 +76,11 @@ export function AuthGate({ children }: { children: (session: Session) => ReactNo
       <div aria-hidden="true" style={{ display: "flex", alignItems: "center", gap: 12, color: "#aba698", fontSize: 12 }}>
         <span style={{ flex: 1, height: 1, background: "rgba(255,244,214,.14)" }} />or<span style={{ flex: 1, height: 1, background: "rgba(255,244,214,.14)" }} />
       </div>
+      {mode === "up" && <label>Your name<input type="text" autoComplete="name" placeholder="e.g. Priya Sharma" value={name} onChange={(e) => setName(e.target.value)} /></label>}
       <label>Email<input type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} /></label>
       <label>Password<input type="password" autoComplete={mode === "up" ? "new-password" : "current-password"} value={password} onChange={(e) => setPassword(e.target.value)} onKeyDown={(e) => e.key === "Enter" && submit()} /></label>
       {msg && <p role="status">{msg}</p>}
-      <button disabled={busy || !email || password.length < 6} onClick={submit}>
+      <button disabled={busy || !email || password.length < 6 || (mode === "up" && name.trim().length < 2)} onClick={submit}>
         {busy ? "Please wait…" : mode === "up" ? "Create account" : "Sign in"}
       </button>
       {mode === "in" && <button className="ghost" disabled={busy} onClick={forgot}>Forgot password?</button>}
