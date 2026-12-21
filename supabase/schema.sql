@@ -147,3 +147,9 @@ create unique index if not exists idx_twigora_main_file_chat
   on public.chats (user_id, file_id) where file_id is not null and kind = 'main';
 create index if not exists idx_twigora_file_chat_ref
   on public.chats (file_id, user_id) where file_id is not null;
+
+-- ChatGPT-parity: pin/archive + custom instructions (22 Dec 2026).
+alter table public.chats add column if not exists pinned boolean not null default false;
+alter table public.chats add column if not exists archived boolean not null default false;
+alter table public.app_settings add column if not exists custom_instructions text not null default '';
+create index if not exists idx_chats_user_pinned on public.chats(user_id, pinned, archived, updated_at desc);

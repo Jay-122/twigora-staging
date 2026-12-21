@@ -55,3 +55,14 @@ npm run build                # production build check
 Beta on free tiers: ₹0. Paid hosting (~₹4,200/mo Vercel Pro + Supabase Pro)
 and Razorpay only after 20–50 beta users prove usage / willingness to pay
 ₹199. Pricing page is demo — payment is NOT live.
+
+## 22 Dec ChatGPT-parity update
+Added pin/archive chats, chat file attach (TXT/Markdown/CSV/JSON/text-based PDF),
+Stop, Regenerate, custom instructions, data download, delete account, Help,
+voice input and read aloud. Existing installations should apply
+`supabase/migrations/20261222031100_chat_parity.sql` in Supabase SQL Editor.
+The frontend keeps pin/archive/custom instructions locally until that migration
+runs, so deploying first will not break; cross-device sync needs the migration.
+Scanned/image PDFs are not OCR-read. Voice depends on browser support (Chrome
+best). Stop aborts the browser request; if the server already finished, the
+reply may still appear after refresh.

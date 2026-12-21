@@ -32,3 +32,11 @@ On a fresh Supabase project, use `supabase/schema.sql`. On an existing database,
 Expand a project in the sidebar without navigating away. Projects list named AI chats, editable notes, and uploaded text files. Both New menus offer New AI chat, New note, and Upload file. Dedicated Analyze with AI conversations use only the selected item. Save to note explicitly appends a reviewed reply. Supported uploads are TXT, Markdown, CSV, and JSON (up to 60,000 characters); PDF binaries are not supported. Provider requests include up to 12,000 characters of source text. The private demo runs locally in your browser with excerpts and sample replies, not a real AI provider.
 
 Existing Supabase projects: apply `20261220061200_project_file_analysis.sql` before deploying this version. Use the full schema for a new database. Deleting an uploaded file also removes its dedicated analysis chat.
+
+### 22 Dec parity update
+Profile/name base retained. Added the parity features above, public `/help`,
+archived-chat view, JSON export without AI keys, and confirmed account deletion.
+Local fixture tests: 29 pass. Playwright desktop/mobile click E2E passed for
+Stop, TXT/PDF attach, regenerate, read-aloud click, pin/archive/unarchive,
+Help, custom instructions, download, mobile overflow, and disposable-account
+deletion. PDF worker is lazy-loaded only when a PDF is attached.

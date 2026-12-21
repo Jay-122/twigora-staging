@@ -1,13 +1,13 @@
-import { createContext, useContext, useEffect, useRef, useState, type ChangeEvent, type KeyboardEvent, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type ChangeEvent, type KeyboardEvent, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
 ArrowLeft, ArrowRight, ArrowUp, Bell, Check, ChevronDown, ChevronRight, ChevronsUpDown, Copy,
 CornerDownRight, Crown, ExternalLink, FileText, FlaskConical, Folder, FolderOpen, Globe, Home,
 LayoutGrid, Leaf, Menu, MessageSquare, MoreHorizontal,
 PanelLeft, Paperclip, Languages, Map as MapIcon, Maximize2, Minimize2, Circle, CheckCircle2, Pencil, Plus, RotateCcw, Search, Share2, ShieldCheck, Sparkles,
-Sun, Trash2, Trophy, Upload, X, Zap, ArrowDown, CalendarDays, User, Code2, NotebookPen
+Sun, Trash2, Trophy, Upload, X, Zap, ArrowDown, CalendarDays, User, Code2, NotebookPen, Pin, Archive, ArchiveRestore, Mic, Volume2, Download, CircleHelp, Square
 } from "lucide-react";
-import { api, type ApiResponse } from "./api";
+import { api, callApi, type ApiResponse, type ChatAttachment } from "./api";
 import { supabase } from "./supabase";
 import moneyPlant from "./assets/money-plant.jpg";
 import bgImage from "./assets/background.webp";
@@ -38,6 +38,8 @@ type View =
   | { type: "roadmap"; roadmapId: number }
   | { type: "settings" }
   | { type: "profile" }
+  | { type: "help" }
+  | { type: "archived" }
   | { type: "dashboard" }
   | { type: "checklist"; range: GoalRange };
 
@@ -57,14 +59,14 @@ function hashToView(hash: string): View {
   if (m[0] === "chat" && id > 0) return { type: "chat", chatId: id };
   if (m[0] === "project" && id > 0) return { type: "project", projectId: id };
   if (m[0] === "roadmap" && id > 0) return { type: "roadmap", roadmapId: id };
-  if (m[0] === "pricing" || m[0] === "settings" || m[0] === "dashboard" || m[0] === "profile") return { type: m[0] } as View;
+  if (m[0] === "pricing" || m[0] === "settings" || m[0] === "dashboard" || m[0] === "profile" || m[0] === "help" || m[0] === "archived") return { type: m[0] } as View;
   if (m[0] === "checklist") return { type: "checklist", range: (["today","week","lastWeek","all"].includes(m[1]) ? m[1] : "week") as GoalRange };
   return { type: "home" };
 }
 type ProjectItemKind = "chat" | "note" | "upload";
 type ProjectDialog = { projectId: number; kind: ProjectItemKind; file?: FileRow } | { projectId: number; kind: "view"; file: FileRow };
 const projectChats = (data: State | undefined, projectId: number) =>
-  (data?.chats ?? []).filter((c) => c.projectId === projectId && c.kind === "main" && !c.noteOnly && !c.fileOnly);
+  (data?.chats ?? []).filter((c) => c.projectId === projectId && c.kind === "main" && !c.noteOnly && !c.fileOnly && !c.archived);
 
 type Prefs = State["prefs"];
 type UiLang = Prefs["uiLanguage"];
@@ -138,9 +140,9 @@ const PREFS_KEY = "lumio-prefs";
 function cachedPrefs(): Prefs {
   try {
     const raw = localStorage.getItem(PREFS_KEY);
-    if (raw) return { replyLanguage: "auto", uiLanguage: "english", theme: "dark", ...JSON.parse(raw) } as Prefs;
+    if (raw) return { replyLanguage: "auto", uiLanguage: "english", theme: "dark", customInstructions: "", ...JSON.parse(raw) } as Prefs;
   } catch { /* ignore */ }
-  return { replyLanguage: "auto", uiLanguage: "english", theme: "dark" };
+  return { replyLanguage: "auto", uiLanguage: "english", theme: "dark", customInstructions: "" };
 }
 
 function timeLabel(iso: string) {
@@ -601,56 +603,132 @@ function Rich({ text, messageId, onSubChat, branchCount, active, onRoadmapChip, 
   );
 }
 
-function Composer({ placeholder, onSend, busy, autoFocus, variant = "main", onAttach, focusSignal, sendBlocked }: {
-  placeholder: string; onSend: (t: string) => void; busy: boolean; autoFocus?: boolean;
+async function readChatAttachment(file: File): Promise<ChatAttachment> {
+  const type = file.name.match(/\.(txt|md|csv|json|pdf)$/i)?.[1]?.toLowerCase();
+  if (!type) throw new Error("Attach TXT, Markdown, CSV, JSON or a text-based PDF.");
+  if (file.size > 10 * 1024 * 1024) throw new Error("File is too large — choose one under 10 MB.");
+  let content = "";
+  if (type === "pdf") {
+    const pdfjs: any = await import("pdfjs-dist");
+    const worker: any = await import("pdfjs-dist/build/pdf.worker.min.mjs?url");
+    pdfjs.GlobalWorkerOptions.workerSrc = worker.default;
+    const doc = await pdfjs.getDocument({ data: await file.arrayBuffer() }).promise;
+    const pages: string[] = [];
+    for (let i = 1; i <= Math.min(doc.numPages, 80); i++) {
+      const page = await doc.getPage(i);
+      const text = await page.getTextContent();
+      pages.push(text.items.map((item: any) => item.str ?? "").join(" "));
+      if (pages.join("\n").length > 60000) break;
+    }
+    content = pages.join("\n\n").trim().slice(0, 60000);
+    if (!content) throw new Error("No readable text found in this PDF. Scanned/image PDFs need OCR, which Twigora does not do yet.");
+  } else {
+    content = (await file.text()).slice(0, 60000);
+    if (!content.trim()) throw new Error("This file is empty.");
+  }
+  return { name: file.name.slice(0, 160), fileType: type, content };
+}
+function attachmentNames(content: string): string[] {
+  return [...content.matchAll(/^\[Attached file: (.+)\]$/gm)].map((m) => m[1]);
+}
+function visibleUserText(content: string): string {
+  return content.split(/\n\n\[Attached file:/)[0].trim();
+}
+
+function Composer({ placeholder, onSend, busy, autoFocus, variant = "main", onAttach, focusSignal, sendBlocked, onStop, onNotice }: {
+  placeholder: string; onSend: (t: string, attachments?: ChatAttachment[]) => void; busy: boolean; autoFocus?: boolean;
   variant?: "main" | "sub" | "home"; onAttach?: () => void; onNotice?: (t: string) => void;
-  focusSignal?: number; sendBlocked?: boolean;
+  focusSignal?: number; sendBlocked?: boolean; onStop?: () => void;
 }) {
   const [text, setText] = useState("");
+  const [attachments, setAttachments] = useState<ChatAttachment[]>([]);
+  const [reading, setReading] = useState(false);
+  const [listening, setListening] = useState(false);
   const areaRef = useRef<HTMLTextAreaElement>(null);
-  // Auto-grow: height follows content up to a cap, then scrolls inside.
+  const fileRef = useRef<HTMLInputElement>(null);
+  const recognitionRef = useRef<any>(null);
   useEffect(() => {
     const el = areaRef.current;
     if (!el) return;
     el.style.height = "auto";
     el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
   }, [text]);
-  useEffect(() => {
-    if (focusSignal) areaRef.current?.focus({ preventScroll: true });
-  }, [focusSignal]);
-  const ready = Boolean(text.trim()) && !busy && !sendBlocked;
-  const submit = () => { if (text.trim() && !busy && !sendBlocked) { onSend(text.trim()); setText(""); } };
+  useEffect(() => { if (focusSignal) areaRef.current?.focus({ preventScroll: true }); }, [focusSignal]);
+  useEffect(() => () => { try { recognitionRef.current?.stop(); } catch { /* already stopped */ } }, []);
+  const ready = Boolean(text.trim() || attachments.length) && !busy && !sendBlocked && !reading;
+  const submit = () => {
+    if (!ready) return;
+    onSend(text.trim(), attachments);
+    setText(""); setAttachments([]);
+  };
   const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); submit(); }
   };
-  if (variant === "home") {
-    return (
-      <div className="composer-shell flex items-end gap-1.5 rounded-[26px] border border-[var(--border)] bg-[var(--surface)] p-1.5">
-        {onAttach && (
-          <button type="button" aria-label="Attach file to project" title="Attach file to project" onClick={onAttach} className="tap mb-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[var(--dim)] hover:bg-[var(--surface2)] hover:text-white"><Paperclip size={17} /></button>
-        )}
-        <textarea ref={areaRef} aria-label={placeholder} placeholder={placeholder} value={text} autoFocus={autoFocus} rows={1}
+  const pickFiles = async (e: ChangeEvent<HTMLInputElement>) => {
+    const files = [...(e.target.files ?? [])].slice(0, 3 - attachments.length);
+    e.target.value = "";
+    if (!files.length) return;
+    setReading(true);
+    try {
+      const read: ChatAttachment[] = [];
+      for (const file of files) read.push(await readChatAttachment(file));
+      if ([...attachments, ...read].reduce((n, f) => n + f.content.length, 0) > 90000) throw new Error("Attachments are too long together — keep them under 90,000 characters.");
+      setAttachments((prev) => [...prev, ...read]);
+    } catch (err: any) { onNotice?.(err?.message ?? "Could not read this file."); }
+    finally { setReading(false); }
+  };
+  const toggleVoice = () => {
+    if (listening) { try { recognitionRef.current?.stop(); } catch { /* noop */ } setListening(false); return; }
+    const Recognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    if (!Recognition) { onNotice?.("Voice input is not supported in this browser. Try Chrome."); return; }
+    const rec = new Recognition();
+    recognitionRef.current = rec;
+    rec.lang = "en-IN"; rec.interimResults = true; rec.continuous = false;
+    rec.onresult = (event: any) => {
+      const transcript = [...event.results].map((r: any) => r[0]?.transcript ?? "").join(" ").trim();
+      if (transcript) setText((prev) => prev ? `${prev.replace(/\s+$/, "")} ${transcript}` : transcript);
+    };
+    rec.onerror = () => { setListening(false); onNotice?.("Voice input stopped — check microphone permission and try again."); };
+    rec.onend = () => setListening(false);
+    try { rec.start(); setListening(true); } catch { onNotice?.("Voice input could not start in this browser."); }
+  };
+  return (
+    <div className={`composer-shell rounded-[26px] border border-[var(--border)] p-1.5 ${variant === "home" ? "bg-[var(--surface)]" : "bg-[#1e1d18]"}`}>
+      {attachments.length > 0 && (
+        <div className="flex flex-wrap gap-1.5 px-2 pb-1.5 pt-1">
+          {attachments.map((f, i) => (
+            <span key={`${f.name}-${i}`} className="flex max-w-full items-center gap-1.5 rounded-full border border-[var(--accent)]/40 bg-[#232b10] py-1 pl-2.5 pr-1 text-[12px] font-semibold text-[var(--accent-soft)]">
+              <Paperclip size={12} /> <span className="max-w-44 truncate">{f.name}</span>
+              <button type="button" aria-label={`Remove ${f.name}`} onClick={() => setAttachments((prev) => prev.filter((_, j) => j !== i))}
+                className="flex h-5 w-5 items-center justify-center rounded-full hover:bg-[var(--surface2)]"><X size={12} /></button>
+            </span>
+          ))}
+        </div>
+      )}
+      <div className="flex items-end gap-1.5">
+        <input ref={fileRef} type="file" multiple accept=".txt,.md,.csv,.json,.pdf" className="hidden" aria-label="Attach file" onChange={pickFiles} />
+        <button type="button" aria-label="Attach file" title="Attach TXT, Markdown, CSV, JSON or PDF"
+          onClick={() => onAttach ? onAttach() : fileRef.current?.click()} disabled={busy || reading || attachments.length >= 3}
+          className="tap mb-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[var(--dim)] hover:bg-[var(--surface2)] hover:text-white disabled:opacity-40">
+          <Paperclip size={17} />
+        </button>
+        <textarea ref={areaRef} aria-label={placeholder} placeholder={reading ? "Reading file…" : listening ? "Listening… speak now" : placeholder} value={text} autoFocus={autoFocus} rows={1}
           onChange={(e) => setText(e.target.value)} onKeyDown={onKey}
           className="max-h-40 min-h-10 min-w-0 flex-1 resize-none overflow-y-auto border-0 bg-transparent px-2.5 py-2 text-[15.5px] leading-relaxed text-white shadow-none outline-none focus:outline-none placeholder:text-[var(--dim)]" />
-        <button type="button" aria-label="Send message" onClick={submit} disabled={!ready}
-          className={`tap flex h-10 w-10 shrink-0 items-center justify-center rounded-full ${ready ? "send-ready lime-grad" : "bg-[var(--surface2)] text-[var(--dim)]"}`}>
-          {busy ? <span className="text-[13px] font-bold" aria-hidden="true">…</span> : <ArrowUp size={19} strokeWidth={2.6} />}
+        <button type="button" aria-label={listening ? "Stop voice input" : "Voice input"} title={listening ? "Stop listening" : "Speak your question"}
+          onClick={toggleVoice} disabled={busy}
+          className={`tap mb-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full disabled:opacity-40 ${listening ? "bg-red-500/20 text-red-300" : "text-[var(--dim)] hover:bg-[var(--surface2)] hover:text-white"}`}>
+          <Mic size={17} />
         </button>
+        {busy && onStop ? (
+          <button type="button" onClick={onStop} className="mb-0.5 shrink-0 rounded-full border border-red-400/50 bg-red-400/10 px-3.5 py-2 text-[13px] font-bold text-red-200 hover:bg-red-400/20">Stop</button>
+        ) : (
+          <button type="button" aria-label="Send message" onClick={submit} disabled={!ready}
+            className={`tap flex h-10 w-10 shrink-0 items-center justify-center rounded-full ${ready ? "send-ready lime-grad" : "bg-[var(--surface2)] text-[var(--dim)]"}`}>
+            {busy || reading ? <span className="text-[13px] font-bold" aria-hidden="true">…</span> : <ArrowUp size={19} strokeWidth={2.6} />}
+          </button>
+        )}
       </div>
-    );
-  }
-  return (
-    <div className="composer-shell flex items-end gap-1.5 rounded-[26px] border border-[var(--border)] bg-[#1e1d18] p-1.5">
-      {onAttach && (
-        <button type="button" aria-label="Attach file to project" title="Attach file to project" onClick={onAttach} className="tap mb-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[var(--dim)] hover:bg-[var(--surface2)] hover:text-white"><Paperclip size={17} /></button>
-      )}
-      <textarea ref={areaRef} aria-label={placeholder} placeholder={placeholder} value={text} autoFocus={autoFocus} rows={1}
-        onChange={(e) => setText(e.target.value)} onKeyDown={onKey}
-        className="max-h-40 min-h-10 min-w-0 flex-1 resize-none overflow-y-auto border-0 bg-transparent px-2.5 py-2 text-[15.5px] leading-relaxed text-white shadow-none outline-none focus:outline-none placeholder:text-[#8a877d]" />
-      <button type="button" aria-label="Send message" onClick={submit} disabled={!ready}
-        className={`tap flex h-10 w-10 shrink-0 items-center justify-center rounded-full ${ready ? "send-ready lime-grad" : "bg-[var(--surface2)] text-[var(--dim)]"}`}>
-        {busy ? <span className="text-[13px] font-bold" aria-hidden="true">…</span> : <ArrowUp size={19} strokeWidth={2.6} />}
-      </button>
     </div>
   );
 }
@@ -861,6 +939,14 @@ function weeklyFocus(data: State, range: GoalRange = "week", calendar = goalPeri
 
 export function App() {
   const displayName = useContext(DisplayNameContext);
+  const accountId = useContext(QuizAccountContext) ?? "local";
+  const [localFlags, setLocalFlags] = useState<Record<number, { pinned?: boolean; archived?: boolean }>>(() => {
+    try { return JSON.parse(localStorage.getItem(`twigora-chat-flags-${accountId}`) ?? "{}"); } catch { return {}; }
+  });
+  const [localCustom, setLocalCustom] = useState(() => {
+    try { return localStorage.getItem(`twigora-custom-${accountId}`) ?? ""; } catch { return ""; }
+  });
+  const createAbort = useRef<AbortController | null>(null);
   const qc = useQueryClient();
   const [view, setView] = useState<View>(() => typeof window !== "undefined" ? hashToView(window.location.hash) : { type: "home" });
   const [subChatId, setSubChatId] = useState<number | null>(null);
@@ -931,10 +1017,12 @@ export function App() {
   const onErr = (e: Error) => setNotice(e.message);
 
   const createChat = useMutation({
-    mutationFn: (a: { projectId: number | null; firstMessage: string; explainSimply?: boolean; quiz?: boolean }) =>
-      api.createChat({ projectId: a.projectId, title: "New chat", firstMessage: a.firstMessage, explainSimply: a.explainSimply ?? false, quiz: a.quiz ?? false }),
+    mutationFn: (a: { projectId: number | null; firstMessage: string; explainSimply?: boolean; quiz?: boolean; attachments?: ChatAttachment[] }) => {
+      const ctl = new AbortController(); createAbort.current = ctl;
+      return callApi("createChat", { projectId: a.projectId, title: "New chat", firstMessage: a.firstMessage, explainSimply: a.explainSimply ?? false, quiz: a.quiz ?? false, attachments: a.attachments ?? [], customInstructions: localCustom || undefined }, ctl.signal);
+    },
     onMutate: (a) => {
-      if (a.firstMessage) return undefined;
+      if (a.firstMessage || a.attachments?.length) return undefined;
       const tempId = -Date.now();
       qc.setQueryData(["chat", tempId], { chat: { id: tempId, title: "New chat", projectId: a.projectId, kind: "main", parentChatId: null, parentMessageId: null, messageCount: 0, updatedAt: new Date().toISOString() }, messages: [] });
       setView({ type: "chat", chatId: tempId }); setSubChatId(null); setSidebarOpen(false);
@@ -948,8 +1036,13 @@ export function App() {
         setView((v) => v.type === "chat" && v.chatId === ctx.tempId ? { type: "chat", chatId: r.id } : v);
       } else { setView({ type: "chat", chatId: r.id }); setSubChatId(null); }
     },
-    onError: (e, _a, ctx) => { if (ctx?.tempId) setView({ type: "home" }); onErr(e); },
+    onError: (e, _a, ctx) => {
+      if (ctx?.tempId) setView({ type: "home" });
+      if (e instanceof DOMException && e.name === "AbortError") setNotice("Stopped. If the server had already finished, the reply may appear after refresh.");
+      else onErr(e);
+    },
   });
+  const stopCreate = () => createAbort.current?.abort();
   const deleteChat = useMutation({
     mutationFn: (chatId: number) => api.deleteChat({ chatId }),
     onMutate: (chatId) => { qc.setQueryData(["state"], (old: any) => old ? { ...old, chats: old.chats.filter((c: any) => c.id !== chatId) } : old); },
@@ -958,6 +1051,7 @@ export function App() {
   });
   const [sidebarDelete, setSidebarDelete] = useState<{ kind: "project" | "roadmap"; id: number; name: string } | null>(null);
   const [sidebarMenu, setSidebarMenu] = useState<{ kind: "project" | "roadmap"; id: number; name: string } | null>(null);
+  const [chatMenuId, setChatMenuId] = useState<number | null>(null);
   const deleteSidebarItem = useMutation({
     mutationFn: (item: { kind: "project" | "roadmap"; id: number }) =>
       item.kind === "project" ? api.deleteProject({ projectId: item.id }) : api.deleteRoadmap({ roadmapId: item.id }),
@@ -1015,7 +1109,7 @@ export function App() {
     mutationFn: async (messageId: number) => {
       const r = await api.openSubChat({ messageId, forceNew: false });
       await api.sendMessage({
-        chatId: r.id,
+        chatId: r.id, customInstructions: localCustom || undefined,
         text: L("Explain this answer more simply — start with a daily-life example, short points, and easy meanings for hard words.","Isi jawab ko aur simple me samjhao — roz ki zindagi ke example se shuru karo, chhote points me, mushkil shabd ka asaan matlab saath me do.","इसी जवाब को और सरल भाषा में समझाएँ — रोज़ की ज़िंदगी के उदाहरण से शुरू करें, छोटे बिंदुओं में, कठिन शब्दों के आसान अर्थ के साथ।"),
       });
       return r;
@@ -1031,17 +1125,44 @@ export function App() {
   });
   const changePrefs = (patch: Partial<Prefs>) => {
     setPrefs((prev) => ({ ...prev, ...patch }));
+    if (typeof patch.customInstructions === "string") {
+      setLocalCustom(patch.customInstructions);
+      try { localStorage.setItem(`twigora-custom-${accountId}`, patch.customInstructions); } catch { /* private mode */ }
+    }
     savePrefs.mutate(patch);
   };
 
-  const data = state.data;
+  const data = useMemo(() => state.data ? {
+    ...state.data,
+    chats: state.data.chats.map((c) => ({ ...c, pinned: localFlags[c.id]?.pinned ?? c.pinned, archived: localFlags[c.id]?.archived ?? c.archived })),
+    prefs: { ...state.data.prefs, customInstructions: state.data.prefs.customInstructions || localCustom },
+  } : undefined, [state.data, localFlags, localCustom]);
+  const updateChatFlags = useMutation({
+    mutationFn: (a: { chatId: number; pinned?: boolean; archived?: boolean }) => api.updateChatFlags(a),
+    onMutate: (a) => {
+      setLocalFlags((prev) => {
+        const next = { ...prev, [a.chatId]: { ...prev[a.chatId], ...(a.pinned !== undefined ? { pinned: a.pinned } : {}), ...(a.archived !== undefined ? { archived: a.archived, pinned: a.archived ? false : prev[a.chatId]?.pinned } : {}) } };
+        try { localStorage.setItem(`twigora-chat-flags-${accountId}`, JSON.stringify(next)); } catch { /* private mode */ }
+        return next;
+      });
+    },
+    onSuccess: (_r, a) => {
+      void qc.invalidateQueries({ queryKey: ["state"] });
+      setNotice(a.archived ? "Chat archived. Find it under Archived chats." : a.archived === false ? "Chat unarchived." : a.pinned ? "Chat pinned." : "Chat unpinned.");
+      if (a.archived && view.type === "chat" && view.chatId === a.chatId) setView({ type: "home" });
+    },
+    onError: onErr,
+  });
 
   // Server is the source of truth once loaded (persisted across reloads).
   const serverPrefs = data?.prefs;
   useEffect(() => {
-    if (serverPrefs) setPrefs((prev) => (JSON.stringify(prev) === JSON.stringify(serverPrefs) ? prev : serverPrefs));
-  }, [serverPrefs]);
-  const mainChats = data?.chats.filter((c) => c.kind === "main" && !c.noteOnly && !c.fileOnly && c.messageCount > 0) ?? [];
+    if (serverPrefs) setPrefs((prev) => {
+      const next = { ...serverPrefs, customInstructions: serverPrefs.customInstructions || localCustom };
+      return JSON.stringify(prev) === JSON.stringify(next) ? prev : next;
+    });
+  }, [serverPrefs, localCustom]);
+  const mainChats = (data?.chats.filter((c) => c.kind === "main" && !c.noteOnly && !c.fileOnly && c.messageCount > 0 && !c.archived) ?? []).sort((a, b) => Number(b.pinned ?? false) - Number(a.pinned ?? false));
 
   // AI cover images: any project/roadmap without one gets it generated in
   // the background (once per item per session), then cards/tiles light up.
@@ -1110,15 +1231,15 @@ export function App() {
 
   // ChatGPT-style menu dismissal: outside click or Escape closes it.
   useEffect(() => {
-    if (!sidebarMenu) return;
+    if (!sidebarMenu && chatMenuId === null) return;
     const onDown = (e: MouseEvent) => {
-      if (!(e.target as HTMLElement).closest("[data-sidebar-menu]")) setSidebarMenu(null);
+      if (!(e.target as HTMLElement).closest("[data-sidebar-menu]")) { setSidebarMenu(null); setChatMenuId(null); }
     };
-    const onKey = (e: globalThis.KeyboardEvent) => { if (e.key === "Escape") setSidebarMenu(null); };
+    const onKey = (e: globalThis.KeyboardEvent) => { if (e.key === "Escape") { setSidebarMenu(null); setChatMenuId(null); } };
     document.addEventListener("mousedown", onDown);
     document.addEventListener("keydown", onKey);
     return () => { document.removeEventListener("mousedown", onDown); document.removeEventListener("keydown", onKey); };
-  }, [sidebarMenu]);
+  }, [sidebarMenu, chatMenuId]);
 
   const shareSidebarItem = async (item: { kind: "project" | "roadmap"; id: number; name: string }) => {
     setSidebarMenu(null);
@@ -1174,6 +1295,33 @@ export function App() {
     );
   };
 
+  const sidebarChatRow = (c: ChatRow) => (
+    <div key={c.id} className="relative flex items-center" data-sidebar-menu>
+      <button type="button" onClick={() => go({ type: "chat", chatId: c.id })}
+        className={`row-hover flex min-h-0 min-w-0 flex-1 items-center gap-2.5 rounded-xl px-2.5 py-[5px] text-left text-[13.5px] ${view.type === "chat" && view.chatId === c.id ? "bg-[var(--surface2)] font-semibold text-white" : "text-zinc-300 hover:bg-[var(--surface2)]"}`}>
+        {c.pinned ? <Pin size={14} className="shrink-0 text-[var(--accent)]" /> : <MessageSquare size={15} className="shrink-0 text-zinc-500" />}
+        <span className="min-w-0 flex-1 truncate">{displayTitle(c.title)}</span>
+        <span className="shrink-0 text-[11.5px] text-[var(--dim)]">{relDay(c.updatedAt)}</span>
+      </button>
+      <button type="button" aria-label={`${displayTitle(c.title)} options`} aria-haspopup="menu" aria-expanded={chatMenuId === c.id}
+        onClick={() => setChatMenuId(chatMenuId === c.id ? null : c.id)}
+        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[var(--dim)] hover:bg-[var(--surface2)] hover:text-white"><MoreHorizontal size={15} /></button>
+      {chatMenuId === c.id && (
+        <div role="menu" aria-label="Chat options" className="sheet-up absolute right-0 top-9 z-50 w-52 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-1.5 shadow-[var(--shadow-lift)]">
+          <button type="button" role="menuitem" onClick={() => { setChatMenuId(null); updateChatFlags.mutate({ chatId: c.id, pinned: !c.pinned }); }}
+            className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-sm font-medium text-zinc-100 hover:bg-[var(--surface2)]"><Pin size={15} /> {c.pinned ? "Unpin chat" : "Pin chat"}</button>
+          <button type="button" role="menuitem" onClick={() => { setChatMenuId(null); updateChatFlags.mutate({ chatId: c.id, archived: true }); }}
+            className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-sm font-medium text-zinc-100 hover:bg-[var(--surface2)]"><Archive size={15} /> Archive chat</button>
+          <button type="button" role="menuitem" onClick={() => { setChatMenuId(null); go({ type: "chat", chatId: c.id }); }}
+            className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-sm font-medium text-zinc-100 hover:bg-[var(--surface2)]"><Pencil size={15} /> Open to rename</button>
+          <div className="my-1 border-t border-[var(--border)]" />
+          <button type="button" role="menuitem" onClick={() => { setChatMenuId(null); deleteChat.mutate(c.id); }}
+            className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-sm font-medium text-red-300 hover:bg-red-400/10"><Trash2 size={15} /> Delete chat</button>
+        </div>
+      )}
+    </div>
+  );
+
   const sidebar = (
     <div className="flex h-full min-h-0 flex-col">
       <div className="shrink-0 px-3.5 pb-1 pt-3.5">
@@ -1202,6 +1350,7 @@ export function App() {
         {navRow(<Home size={17} />, "Home", () => go({ type: "home" }), undefined, view.type === "home")}
         {navRow(<LayoutGrid size={17} />, "Dashboard", () => go({ type: "dashboard" }), undefined, view.type === "dashboard")}
         {navRow(<User size={17} />, "Profile", () => go({ type: "profile" }), undefined, view.type === "profile")}
+        {navRow(<CircleHelp size={17} />, "Help", () => go({ type: "help" }), undefined, view.type === "help")}
       </nav>
       </div>
 
@@ -1297,20 +1446,24 @@ export function App() {
         </>
       )}
 
-      {mainChats.some((c) => c.projectId === null) && (
+      {mainChats.some((c) => c.projectId === null && c.pinned) && (
+        <p className="mt-4 px-1 text-[11px] font-bold tracking-[0.14em] text-[#8a877d]">PINNED</p>
+      )}
+      <div className="mt-1.5 space-y-0.5">
+        {mainChats.filter((c) => c.projectId === null && c.pinned).map((c) => sidebarChatRow(c))}
+      </div>
+      {mainChats.some((c) => c.projectId === null && !c.pinned) && (
         <p className="mt-4 px-1 text-[11px] font-bold tracking-[0.14em] text-[#8a877d]">{t.recentHeading}</p>
       )}
       <div className="mt-1.5 space-y-0.5">
-        {mainChats.filter((c) => c.projectId === null).slice(0, 5).map((c) => (
-          <button key={c.id} type="button" onClick={() => go({ type: "chat", chatId: c.id })}
-            className={`row-hover flex min-h-0 w-full items-center gap-2.5 rounded-xl px-2.5 py-[5px] text-left text-[13.5px] ${view.type === "chat" && view.chatId === c.id ? "bg-[var(--surface2)] font-semibold text-white" : "text-zinc-300 hover:bg-[var(--surface2)]"}`}>
-            <MessageSquare size={15} className="shrink-0 text-zinc-500" />
-            <span className="min-w-0 flex-1 truncate">{displayTitle(c.title)}</span>
-            <span className="shrink-0 text-[11.5px] text-[var(--dim)]">{relDay(c.updatedAt)}</span>
-          </button>
-        ))}
+        {mainChats.filter((c) => c.projectId === null && !c.pinned).slice(0, 8).map((c) => sidebarChatRow(c))}
       </div>
-
+      {(data?.chats.some((c) => c.archived && c.kind === "main") ?? false) && (
+        <button type="button" onClick={() => go({ type: "archived" })}
+          className="row-hover mt-3 flex w-full items-center gap-2.5 rounded-xl px-2.5 py-[5px] text-left text-[13.5px] text-zinc-400 hover:bg-[var(--surface2)] hover:text-white">
+          <Archive size={15} /> Archived chats
+        </button>
+      )}
       </div>
       <div className="shrink-0 border-t border-[var(--border)] px-3.5 py-3">
         <div className="flex items-center gap-2.5 px-1 pb-1">
@@ -1396,7 +1549,8 @@ export function App() {
             className="view-in flex min-h-0 flex-1 flex-col">
           {data && view.type === "home" && (
             <HomeView data={data} t={t} busy={createChat.isPending} coversBusy={coversBusy}
-              onAsk={(t, pid, explainSimply, quiz) => createChat.mutate({ projectId: pid, firstMessage: t, explainSimply, quiz })}
+              onAsk={(t, pid, explainSimply, quiz, attachments) => createChat.mutate({ projectId: pid, firstMessage: t, explainSimply, quiz, attachments })}
+              onStop={stopCreate}
               onProject={(id) => go({ type: "project", projectId: id })}
               onChat={(id) => go({ type: "chat", chatId: id })}
               onNewProject={() => setShowNewProject(true)} onNotice={setNotice}
@@ -1410,8 +1564,8 @@ export function App() {
               onChat={(id) => go({ type: "chat", chatId: id })}
               onNew={(kind) => createProjectItem(view.projectId, kind)} onOpenFile={openProjectFile}
               onAnalyze={(file) => analyzeProjectItem.mutate(file)} analyzing={analyzeProjectItem.isPending}
-              onAsk={(t) => createChat.mutate({ projectId: view.projectId, firstMessage: t })}
-              busy={createChat.isPending} onNotice={setNotice}
+              onAsk={(t, attachments) => createChat.mutate({ projectId: view.projectId, firstMessage: t, attachments })}
+              busy={createChat.isPending} onStop={stopCreate} onNotice={setNotice}
               onRoadmap={(id) => go({ type: "roadmap", roadmapId: id })}
               onCreateRoadmap={() => setRoadmapFor({ projectId: view.projectId, chatId: null })}
               onOpenBranch={(id) => { setSubChatId(id); setSubParentMsgId(null); }}
@@ -1429,6 +1583,9 @@ export function App() {
               roadmapBusy={roadmapChip.isPending}
               onRoadmapChip={(topic, forceNew) => { if (!roadmapChip.isPending) roadmapChip.mutate({ topic, projectId: activeProjectId, chatId: view.chatId, forceNew }); }}
               onOpenBranch={(id) => { setSubChatId(id); setSubParentMsgId(null); }}
+              onTogglePin={() => { const c = data.chats.find((x) => x.id === view.chatId); if (c) updateChatFlags.mutate({ chatId: c.id, pinned: !c.pinned }); }}
+              onArchive={() => updateChatFlags.mutate({ chatId: view.chatId, archived: true })}
+              onUnarchive={() => updateChatFlags.mutate({ chatId: view.chatId, archived: false })}
               onDelete={() => deleteChat.mutate(view.chatId)} />
           )}
           {data && view.type === "roadmap" && (
@@ -1458,10 +1615,16 @@ export function App() {
           )}
           {view.type === "pricing" && <PricingView />}
           {data && view.type === "profile" && (
-            <ProfileView data={data} onPricing={() => go({ type: "pricing" })} onSettings={() => go({ type: "settings" })} />
+            <ProfileView data={data} onPricing={() => go({ type: "pricing" })} onSettings={() => go({ type: "settings" })} onHelp={() => go({ type: "help" })} onArchived={() => go({ type: "archived" })} />
+          )}
+          {view.type === "help" && <HelpView onSettings={() => go({ type: "settings" })} onArchived={() => go({ type: "archived" })} />}
+          {data && view.type === "archived" && (
+            <ArchivedView data={data} onChat={(id) => go({ type: "chat", chatId: id })}
+              onUnarchive={(id) => updateChatFlags.mutate({ chatId: id, archived: false })}
+              onDelete={(id) => deleteChat.mutate(id)} />
           )}
           {data && view.type === "settings" && (
-            <SettingsView data={data} t={t} prefs={prefs} onPrefs={changePrefs} prefsBusy={savePrefs.isPending} invalidate={invalidate} onErr={onErr} onPricing={() => go({ type: "pricing" })} />
+            <SettingsView data={data} t={t} prefs={prefs} onPrefs={changePrefs} prefsBusy={savePrefs.isPending} invalidate={invalidate} onErr={onErr} onNotice={setNotice} onPricing={() => go({ type: "pricing" })} onHelp={() => go({ type: "help" })} onArchived={() => go({ type: "archived" })} />
           )}
           </div>
         </section>
@@ -1623,7 +1786,7 @@ function SearchModal({ data, t, onClose, onChat, onProject, onRoadmap }: {
 }) {
   const [q, setQ] = useState("");
   const needle = q.trim().toLowerCase();
-  const chats = data.chats.filter((c) => c.kind === "main" && c.messageCount > 0 && (!needle || c.title.toLowerCase().includes(needle)));
+  const chats = data.chats.filter((c) => c.kind === "main" && c.messageCount > 0 && !c.archived && (!needle || c.title.toLowerCase().includes(needle)));
   const projects = data.projects.filter((p) => !needle || p.name.toLowerCase().includes(needle));
   const roadmaps = visibleRoadmaps(data).filter((r) => !needle || r.title.toLowerCase().includes(needle));
   return (
@@ -1738,9 +1901,9 @@ function ChecklistView({ data, range, onBack, onNotice }: { data: State; range: 
   );
 }
 
-function HomeView({ data, t, busy, coversBusy, range, onRange, onAsk, onProject, onChat, onNewProject, onNotice, onRoadmap, onCreateRoadmap, onChecklist, initialMode }: {
-  data: State; t: Strings; busy: boolean; coversBusy: boolean; onNotice: (t: string) => void;
-  onAsk: (t: string, projectId: number | null, explainSimply?: boolean, quiz?: boolean) => void;
+function HomeView({ data, t, busy, coversBusy, range, onRange, onAsk, onProject, onChat, onNewProject, onNotice, onRoadmap, onCreateRoadmap, onChecklist, initialMode, onStop }: {
+  data: State; t: Strings; busy: boolean; coversBusy: boolean; onNotice: (t: string) => void; onStop?: () => void;
+  onAsk: (t: string, projectId: number | null, explainSimply?: boolean, quiz?: boolean, attachments?: ChatAttachment[]) => void;
   onProject: (id: number) => void; onChat: (id: number) => void; onNewProject: () => void;
   range: GoalRange; onRange: (range: GoalRange) => void;
   onRoadmap: (id: number) => void; onCreateRoadmap: () => void; onChecklist: () => void; initialMode?: "quiz" | null;
@@ -1798,16 +1961,16 @@ function HomeView({ data, t, busy, coversBusy, range, onRange, onAsk, onProject,
       hint: data.ai?.configured ? "Type a topic for a five-question quiz." : "Demo mode uses five sample questions. Topic-specific quizzes need an AI provider.",
     },
   };
-  const handleSend = (text: string) => {
+  const handleSend = (text: string, attachments?: ChatAttachment[]) => {
     if (mode === "explain") {
-      onAsk(text, null, true);
+      onAsk(text, null, true, false, attachments);
     } else if (mode === "summary") {
       if (!summaryProjectId) { onNotice("Choose a project first — the summary comes from its notes."); return; }
-      onAsk(`Summarize my notes in this project — short revision points. Focus: ${text}`, summaryProjectId);
+      onAsk(`Summarize my notes in this project — short revision points. Focus: ${text}`, summaryProjectId, false, false, attachments);
     } else if (mode === "quiz") {
-      onAsk(text, null, false, true);
+      onAsk(text, null, false, true, attachments);
     } else {
-      onAsk(text, null);
+      onAsk(text, null, false, false, attachments);
     }
     setMode(null);
   };
@@ -1865,7 +2028,7 @@ function HomeView({ data, t, busy, coversBusy, range, onRange, onAsk, onProject,
     ...continueItems.filter((i) => !(i.key.startsWith("p") && continueItems.filter((x) => x.key.startsWith("p")).slice(0, 2).includes(i)) && !(i.key.startsWith("r") && continueItems.filter((x) => x.key.startsWith("r")).slice(0, 1).includes(i))),
   ];
   const shownItems = showAll ? orderedItems : orderedItems.slice(0, 3);
-  const recent = data.chats.filter((c) => c.kind === "main" && c.messageCount > 0).slice(0, 5);
+  const recent = data.chats.filter((c) => c.kind === "main" && c.messageCount > 0 && !c.archived).sort((a, b) => Number(b.pinned ?? false) - Number(a.pinned ?? false)).slice(0, 5);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -2177,6 +2340,7 @@ function HomeView({ data, t, busy, coversBusy, range, onRange, onAsk, onProject,
             placeholder={mode ? modeMeta[mode].placeholder : "Ask Twigora anything..."}
             variant="home" busy={busy} autoFocus focusSignal={focusSignal}
             sendBlocked={mode === "summary" && !summaryProjectId}
+            onStop={onStop} onNotice={onNotice}
             onSend={handleSend} />
           {busy && (
             <div className="mt-3 rounded-3xl border border-[var(--border)] bg-[var(--surface)] p-4" role="status" aria-label="Preparing answer">
@@ -2223,7 +2387,7 @@ function DashboardView({ data, onRoadmap, onProject, onChat, onSearch, onHome, o
   const heatCls = (n: number) => n === 0 ? "bg-[#23231c]" : n === 1 ? "bg-[#3f6212]" : n <= 3 ? "bg-[#65a30d]" : n <= 6 ? "bg-[#a3e635]" : "bg-[#d9f99d] shadow-[0_0_10px_rgba(198,241,53,0.55)]";
   const maxWeek = Math.max(1, ...stats.week.map((w) => w.count));
   const roadmaps = visibleRoadmaps(data).slice(0, 3);
-  const quizChats = data.chats.filter((c) => c.hasQuiz || /^quiz/i.test(c.title)).slice(0, 4);
+  const quizChats = data.chats.filter((c) => !c.archived && (c.hasQuiz || /^quiz/i.test(c.title))).slice(0, 4);
   const badges = [
     { label: `${stats.streak}-Day Streak`, sub: "Keep it burning", Icon: FlameIcon, earned: stats.streak >= 1, cls: "text-orange-400 border-orange-400/50 bg-orange-400/10" },
     { label: "First Steps", sub: "Finish a lesson", Icon: Leaf, earned: data.roadmapNodes.some((n) => n.done), cls: "text-[var(--accent)] border-[var(--accent)]/50 bg-[var(--accent)]/10" },
@@ -2497,9 +2661,9 @@ function DashboardView({ data, onRoadmap, onProject, onChat, onSearch, onHome, o
   );
 }
 
-function ProjectView({ data, projectId, invalidate, onErr, onChat, onAsk, busy, onDeleted, onNotice, onRoadmap, onCreateRoadmap, onOpenBranch, onBack, onNew, onOpenFile, onAnalyze, analyzing }: {
+function ProjectView({ data, projectId, invalidate, onErr, onChat, onAsk, busy, onStop, onDeleted, onNotice, onRoadmap, onCreateRoadmap, onOpenBranch, onBack, onNew, onOpenFile, onAnalyze, analyzing }: {
   data: State; projectId: number; invalidate: () => void; onErr: (e: Error) => void; onNotice: (t: string) => void;
-  onChat: (id: number) => void; onAsk: (t: string) => void; busy: boolean; onDeleted: () => void;
+  onChat: (id: number) => void; onAsk: (t: string, attachments?: ChatAttachment[]) => void; busy: boolean; onStop?: () => void; onDeleted: () => void;
   onRoadmap: (id: number) => void; onCreateRoadmap: () => void; onOpenBranch: (id: number) => void; onBack: () => void;
   onNew: (kind: ProjectItemKind) => void; onOpenFile: (file: FileRow) => void; onAnalyze: (file: FileRow) => void; analyzing: boolean;
 }) {
@@ -2585,7 +2749,7 @@ function ProjectView({ data, projectId, invalidate, onErr, onChat, onAsk, busy, 
         )}
 
         <div className="mt-6">
-          <Composer placeholder={L(`Ask from your ${project.name} files...`,`Apni ${project.name} files se poochho...`,`अपनी ${project.name} फ़ाइलों से पूछें...`)} variant="home" busy={busy} onSend={onAsk} onAttach={() => onNew("upload")} />
+          <Composer placeholder={L(`Ask from your ${project.name} files...`,`Apni ${project.name} files se poochho...`,`अपनी ${project.name} फ़ाइलों से पूछें...`)} variant="home" busy={busy} onSend={onAsk} onStop={onStop} onNotice={onNotice} />
         </div>
 
         <div className="mt-8 grid gap-8 lg:grid-cols-2">
@@ -2868,12 +3032,25 @@ function SaveReplyToNote({ message, chat, files, onClose, onSaved }: {
   );
 }
 
-function ActionRow({ text, onNotice, onSubChat, branchCount, active, onExplainSimply, explainLabel, explainBusy, onSaveNote }: {
+function ActionRow({ text, onNotice, onSubChat, branchCount, active, onExplainSimply, explainLabel, explainBusy, onSaveNote, onRegenerate, regenerateBusy }: {
   text: string; onNotice: (t: string) => void;
   onSubChat?: () => void; branchCount?: number; active?: boolean;
   onExplainSimply?: () => void; explainLabel?: string; explainBusy?: boolean; onSaveNote?: () => void;
+  onRegenerate?: () => void; regenerateBusy?: boolean;
 }) {
   const [copied, setCopied] = useState(false);
+  const [speaking, setSpeaking] = useState(false);
+  useEffect(() => () => { if (speaking) window.speechSynthesis?.cancel(); }, [speaking]);
+  const toggleRead = () => {
+    if (!("speechSynthesis" in window)) { onNotice("Read aloud is not supported in this browser."); return; }
+    if (speaking) { window.speechSynthesis.cancel(); setSpeaking(false); return; }
+    const clean = text.replace(/```[\s\S]*?```/g, " ").replace(/\[\[[^\]]+\]\]/g, " ").replace(/[#>*_`|]/g, " ").replace(/\s+/g, " ").trim().slice(0, 4000);
+    if (!clean) return;
+    const utterance = new SpeechSynthesisUtterance(clean);
+    utterance.lang = /\p{Script=Devanagari}/u.test(clean) ? "hi-IN" : "en-IN";
+    utterance.onend = () => setSpeaking(false); utterance.onerror = () => setSpeaking(false);
+    window.speechSynthesis.cancel(); window.speechSynthesis.speak(utterance); setSpeaking(true);
+  };
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(text.replace(/\[\[[^\]]+\]\]/g, "").trim());
@@ -2905,6 +3082,14 @@ function ActionRow({ text, onNotice, onSubChat, branchCount, active, onExplainSi
         className="tap flex h-8 w-8 items-center justify-center rounded-lg text-zinc-400 hover:bg-[var(--surface2)] hover:text-white">
         {copied ? <Check size={14} className="tick-pop text-[var(--accent)]" /> : <Copy size={14} />}
       </button>
+      <button type="button" aria-label={speaking ? "Stop reading aloud" : "Read aloud"} title={speaking ? "Stop reading" : "Read aloud"} onClick={toggleRead}
+        className="tap flex h-8 w-8 items-center justify-center rounded-lg text-zinc-400 hover:bg-[var(--surface2)] hover:text-white">
+        {speaking ? <Square size={13} /> : <Volume2 size={14} />}
+      </button>
+      {onRegenerate && <button type="button" onClick={onRegenerate} disabled={regenerateBusy}
+        className="flex items-center gap-1 rounded-lg px-2 py-1 text-[12.5px] font-semibold text-zinc-400 hover:bg-[var(--surface2)] hover:text-[var(--accent-soft)] disabled:opacity-50">
+        <RotateCcw size={13} /> {regenerateBusy ? "Regenerating…" : "Regenerate"}
+      </button>}
       {onSaveNote && <button type="button" onClick={onSaveNote}
         className="flex items-center gap-1 rounded-lg px-2 py-1 text-[12.5px] font-semibold text-zinc-400 hover:bg-[var(--surface2)] hover:text-[var(--accent-soft)]">
         <NotebookPen size={13} /> Save to note
@@ -2913,11 +3098,12 @@ function ActionRow({ text, onNotice, onSubChat, branchCount, active, onExplainSi
   );
 }
 
-function MessageList({ messages: rawMessages, onSubChat, activeSubParent, compact, onNotice, busy, pendingText, onRoadmapChip, structured, roadmapBusy, onExplainSimply, explainLabel, explainBusy, onSaveNote }: {
+function MessageList({ messages: rawMessages, onSubChat, activeSubParent, compact, onNotice, busy, pendingText, onRoadmapChip, structured, roadmapBusy, onExplainSimply, explainLabel, explainBusy, onSaveNote, onRegenerate, regenerateBusy }: {
   messages: Msg[]; onSubChat?: (messageId: number) => void; activeSubParent?: number | null;
   compact?: boolean; onNotice: (t: string) => void; busy?: boolean; pendingText?: string;
   onRoadmapChip?: (topic: string, forceNew?: boolean) => void; structured?: boolean; roadmapBusy?: boolean;
   onExplainSimply?: (messageId: number) => void; explainLabel?: string; explainBusy?: boolean; onSaveNote?: (message: Msg) => void;
+  onRegenerate?: (messageId: number) => void; regenerateBusy?: boolean;
 }) {
   // The auto-generated lesson prompt is system text, never a learner message.
   const messages = rawMessages.filter((m) => !(m.role === "user" && m.content.startsWith("Mujhe roadmap ka subtopic ")));
@@ -2935,7 +3121,12 @@ function MessageList({ messages: rawMessages, onSubChat, activeSubParent, compac
         {messages.map((m, mi) => m.role === "user" ? (
           <div key={m.id} className="flex items-start justify-end gap-2.5">
             <div className="flex max-w-[85%] flex-col items-end">
-              <div className="msg-in whitespace-pre-wrap break-words rounded-3xl rounded-br-lg border border-[var(--border)] bg-[#2b2a24] px-4 py-2.5 text-[15.5px] leading-relaxed text-white shadow-[var(--shadow-card)]">{m.content}</div>
+              <div className="msg-in whitespace-pre-wrap break-words rounded-3xl rounded-br-lg border border-[var(--border)] bg-[#2b2a24] px-4 py-2.5 text-[15.5px] leading-relaxed text-white shadow-[var(--shadow-card)]">
+                {visibleUserText(m.content)}
+                {attachmentNames(m.content).map((name) => (
+                  <span key={name} className="mt-2 flex items-center gap-1.5 rounded-full border border-[var(--accent)]/40 bg-[#232b10] px-2.5 py-1 text-[12px] font-semibold text-[var(--accent-soft)]"><Paperclip size={12} /> {name}</span>
+                ))}
+              </div>
               <p className="mt-1 pr-1 text-[11px] text-[var(--dim)]">{timeLabel(m.createdAt)}</p>
             </div>
             <span aria-hidden="true" className="lime-grad mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full"><Leaf size={16} strokeWidth={2.4} /></span>
@@ -2978,6 +3169,8 @@ function MessageList({ messages: rawMessages, onSubChat, activeSubParent, compac
                   )}
                   {(!greeting || onSaveNote) && (
                     <ActionRow text={m.content} onNotice={onNotice}
+                      onRegenerate={onRegenerate && mi === messages.length - 1 && !busy ? () => onRegenerate(m.id) : undefined}
+                      regenerateBusy={regenerateBusy}
                       onSaveNote={onSaveNote ? () => onSaveNote(m) : undefined}
                       onSubChat={onSubChat && !greeting && !(structured || m.content.includes("[[plant|") || m.content.startsWith("Bilkul! Chapter 5")) ? () => onSubChat(m.id) : undefined}
                       onExplainSimply={onExplainSimply && !greeting ? () => onExplainSimply(m.id) : undefined}
@@ -3028,22 +3221,34 @@ function ItemChatDisclosure({ ai, item }: { ai?: State["ai"]; item: "note" | "fi
   </p>;
 }
 
-function ChatView({ chatId, data, t, invalidate, onErr, onNotice, onProject, onSubChat, onExplainSimply, explainBusy, activeSubParent, onDelete, onRoadmap, onOpenBranch, onRoadmapChip, roadmapBusy }: {
+function ChatView({ chatId, data, t, invalidate, onErr, onNotice, onProject, onSubChat, onExplainSimply, explainBusy, activeSubParent, onDelete, onRoadmap, onOpenBranch, onRoadmapChip, roadmapBusy, onTogglePin, onArchive, onUnarchive }: {
   chatId: number; data: State; t: Strings; invalidate: () => void; onErr: (e: Error) => void; onNotice: (t: string) => void;
   onMenu: () => void; onProject: (id: number) => void;
   onSubChat: (messageId: number) => void; onExplainSimply?: (messageId: number) => void; explainBusy?: boolean;
-  activeSubParent: number | null; onDelete: () => void;
+  activeSubParent: number | null; onDelete: () => void; onTogglePin?: () => void; onArchive?: () => void; onUnarchive?: () => void;
   onRoadmap: () => void; onOpenBranch: (id: number) => void; onRoadmapChip: (topic: string, forceNew?: boolean) => void; roadmapBusy?: boolean;
 }) {
   const qc = useQueryClient();
   const chat = useQuery({ queryKey: ["chat", chatId], queryFn: () => api.getChat({ chatId }), enabled: chatId > 0, placeholderData: (prev) => prev, refetchOnWindowFocus: false });
   const [pendingText, setPendingText] = useState("");
   const [savingReply, setSavingReply] = useState<Msg | null>(null);
+  const sendAbort = useRef<AbortController | null>(null);
   const send = useMutation({
-    mutationFn: (text: string) => api.sendMessage({ chatId, text }),
-    onMutate: (text) => setPendingText(text),
+    mutationFn: (a: { text: string; attachments?: ChatAttachment[] }) => {
+      const ctl = new AbortController(); sendAbort.current = ctl;
+      return callApi("sendMessage", { chatId, text: a.text, attachments: a.attachments ?? [], customInstructions: data.prefs.customInstructions || undefined }, ctl.signal);
+    },
+    onMutate: (a) => setPendingText(a.attachments?.length ? `${a.text || "Attached file"} (${a.attachments.map((f) => f.name).join(", ")})` : a.text),
     onSuccess: (r) => { if ((r as any).messages) appendMessages(qc, chatId, (r as any).messages); setPendingText(""); void qc.invalidateQueries({ queryKey: ["state"] }); },
-    onError: (e) => { setPendingText(""); onErr(e); },
+    onError: (e) => { setPendingText(""); if (e instanceof DOMException && e.name === "AbortError") onNotice("Stopped. If the server had already finished, the reply may appear after refresh."); else onErr(e); },
+  });
+  const regenerate = useMutation({
+    mutationFn: (messageId: number) => {
+      const ctl = new AbortController(); sendAbort.current = ctl;
+      return callApi("regenerateReply", { chatId, messageId, customInstructions: data.prefs.customInstructions || undefined }, ctl.signal);
+    },
+    onSuccess: (r) => { if ((r as any).messages) appendMessages(qc, chatId, (r as any).messages); void qc.invalidateQueries({ queryKey: ["state"] }); },
+    onError: (e) => { if (e instanceof DOMException && e.name === "AbortError") onNotice("Stopped regenerating."); else onErr(e); },
   });
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [showBranches, setShowBranches] = useState(false);
@@ -3142,6 +3347,14 @@ function ChatView({ chatId, data, t, invalidate, onErr, onNotice, onProject, onS
                   </div>
                 ) : (
                   <>
+                    <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); onTogglePin?.(); }}
+                      className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-sm font-medium text-zinc-100 hover:bg-[var(--surface2)]">
+                      <Pin size={15} className="text-[var(--dim)]" /> {row?.pinned ? "Unpin chat" : "Pin chat"}
+                    </button>
+                    <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); row?.archived ? onUnarchive?.() : onArchive?.(); }}
+                      className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-sm font-medium text-zinc-100 hover:bg-[var(--surface2)]">
+                      {row?.archived ? <ArchiveRestore size={15} className="text-[var(--dim)]" /> : <Archive size={15} className="text-[var(--dim)]" />} {row?.archived ? "Unarchive chat" : "Archive chat"}
+                    </button>
                     <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); setShowBranches(true); }}
                       className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-sm font-medium text-zinc-100 hover:bg-[var(--surface2)]">
                       <Leaf size={15} className="text-[var(--dim)]" /> Branches
@@ -3168,7 +3381,13 @@ function ChatView({ chatId, data, t, invalidate, onErr, onNotice, onProject, onS
           </div>
         </div>
       </div>
-      <ScrollArea count={(chat.data?.messages.length ?? 0) + (pendingText ? 1 : 0)} busy={send.isPending}>
+      {row?.archived && (
+        <div className="mx-auto flex w-full max-w-[760px] items-center gap-3 px-4 pb-2 sm:px-6">
+          <p className="flex-1 rounded-2xl border border-[var(--border)] bg-[var(--surface)] px-4 py-2.5 text-sm text-[var(--dim)]">This chat is archived.</p>
+          <button type="button" onClick={onUnarchive} className="rounded-full border border-[var(--accent)]/50 px-4 py-2 text-sm font-bold text-[var(--accent-soft)]">Unarchive</button>
+        </div>
+      )}
+      <ScrollArea count={(chat.data?.messages.length ?? 0) + (pendingText ? 1 : 0)} busy={send.isPending || regenerate.isPending}>
         {chat.isPending && (
           <div className="mx-auto w-full max-w-[760px] px-4 py-8 sm:px-6" role="status" aria-label={L("Loading chat","Chat load ho rahi hai","चैट लोड हो रही है")}>
             <div className="skeleton ml-auto h-11 w-2/5 rounded-3xl" />
@@ -3178,7 +3397,7 @@ function ChatView({ chatId, data, t, invalidate, onErr, onNotice, onProject, onS
           </div>
         )}
         {chat.data && (
-          <MessageList messages={chat.data.messages} onSaveNote={setSavingReply} onSubChat={onSubChat} onExplainSimply={onExplainSimply} explainLabel={t.chipExplain} explainBusy={explainBusy} activeSubParent={activeSubParent} onNotice={onNotice} busy={send.isPending} pendingText={pendingText} onRoadmapChip={itemScope ? undefined : onRoadmapChip} roadmapBusy={roadmapBusy} />
+          <MessageList messages={chat.data.messages} onSaveNote={setSavingReply} onSubChat={onSubChat} onExplainSimply={onExplainSimply} explainLabel={t.chipExplain} explainBusy={explainBusy} activeSubParent={activeSubParent} onNotice={onNotice} busy={send.isPending || regenerate.isPending} pendingText={pendingText} onRoadmapChip={itemScope ? undefined : onRoadmapChip} roadmapBusy={roadmapBusy} onRegenerate={(id) => regenerate.mutate(id)} regenerateBusy={regenerate.isPending} />
         )}
       </ScrollArea>
       <div className="px-4 pb-safe sm:px-5">
@@ -3186,7 +3405,7 @@ function ChatView({ chatId, data, t, invalidate, onErr, onNotice, onProject, onS
           {itemScope && <>
             <ItemChatDisclosure ai={data.ai} item={itemScope} />
             {!!chat.data && chat.data.messages.length === 0 && <button type="button" disabled={send.isPending}
-              onClick={() => send.mutate(`Summarize this ${itemScope} in a few key points.`)}
+              onClick={() => send.mutate({ text: `Summarize this ${itemScope} in a few key points.` })}
               className="mb-2 rounded-full border border-[var(--border)] px-3 py-1.5 text-sm font-semibold text-[var(--accent-soft)] hover:bg-[var(--surface2)] disabled:opacity-50">
               Summarize this {itemScope}
             </button>}
@@ -3194,7 +3413,9 @@ function ChatView({ chatId, data, t, invalidate, onErr, onNotice, onProject, onS
           {!itemScope && project && data.ai.configured && <p className="mb-2 px-1 text-[11.5px] text-[var(--dim)]" role="note">
             Sending a message may share excerpts from this project’s notes and files with {data.ai.provider === "gemini" ? "Google Gemini" : "Groq"}. To analyze just one item, open it and choose Analyze with AI.
           </p>}
-          <Composer placeholder={itemScope ? `Ask about this ${itemScope}...` : "Ask Twigora anything..."} busy={send.isPending} onSend={(t) => send.mutate(t)} />
+          <Composer placeholder={itemScope ? `Ask about this ${itemScope}...` : "Ask Twigora anything..."} busy={send.isPending || regenerate.isPending}
+            onStop={() => sendAbort.current?.abort()} onNotice={onNotice}
+            onSend={(t, attachments) => send.mutate({ text: t, attachments })} />
           <div className="mt-2.5 flex items-center justify-between gap-3 px-1 text-[11.5px] text-[#8a877d]">
             <span>Twigora can make mistakes. Check important info.</span>
             <span className="hidden items-center gap-2 sm:flex">
@@ -3296,11 +3517,24 @@ function SubChatPanel({ chatId, data, t, invalidate, onErr, onNotice, onClose, o
   const [savingReply, setSavingReply] = useState<Msg | null>(null);
   const itemChat = chat.data?.chat ?? data?.chats.find((c) => c.id === chatId);
   const itemScope = itemChat?.noteOnly ? "note" : itemChat?.fileOnly ? "file" : null;
+  const qc = useQueryClient();
+  const sendAbort = useRef<AbortController | null>(null);
   const send = useMutation({
-    mutationFn: (text: string) => api.sendMessage({ chatId, text }),
-    onMutate: (text) => setPendingText(text),
-    onSuccess: () => { setPendingText(""); invalidate(); },
-    onError: (e) => { setPendingText(""); onErr(e); },
+    mutationFn: (a: { text: string; attachments?: ChatAttachment[] }) => {
+      const ctl = new AbortController(); sendAbort.current = ctl;
+      return callApi("sendMessage", { chatId, text: a.text, attachments: a.attachments ?? [], customInstructions: data?.prefs.customInstructions || undefined }, ctl.signal);
+    },
+    onMutate: (a) => setPendingText(a.attachments?.length ? `${a.text || "Attached file"} (${a.attachments.map((f) => f.name).join(", ")})` : a.text),
+    onSuccess: (r) => { if ((r as any).messages) appendMessages(qc, chatId, (r as any).messages); setPendingText(""); void qc.invalidateQueries({ queryKey: ["state"] }); },
+    onError: (e) => { setPendingText(""); if (e instanceof DOMException && e.name === "AbortError") onNotice("Stopped. If the server had already finished, the reply may appear after refresh."); else onErr(e); },
+  });
+  const regenerate = useMutation({
+    mutationFn: (messageId: number) => {
+      const ctl = new AbortController(); sendAbort.current = ctl;
+      return callApi("regenerateReply", { chatId, messageId, customInstructions: data?.prefs.customInstructions || undefined }, ctl.signal);
+    },
+    onSuccess: (r) => { if ((r as any).messages) appendMessages(qc, chatId, (r as any).messages); void qc.invalidateQueries({ queryKey: ["state"] }); },
+    onError: (e) => { if (e instanceof DOMException && e.name === "AbortError") onNotice("Stopped regenerating."); else onErr(e); },
   });
   const [renaming, setRenaming] = useState(false);
   const [branchesOpen, setBranchesOpen] = useState(false);
@@ -3445,7 +3679,7 @@ function SubChatPanel({ chatId, data, t, invalidate, onErr, onNotice, onClose, o
         )}
         {chat.data && chat.data.messages.length > 0 && (
           <div className={fullscreen ? "mx-auto w-full max-w-[820px]" : ""}>
-            <MessageList messages={chat.data.messages} onSaveNote={setSavingReply} compact onSubChat={onSubChat} onExplainSimply={onExplainSimply} explainLabel={t.chipExplain} explainBusy={explainBusy} onNotice={onNotice} busy={send.isPending} pendingText={pendingText} onRoadmapChip={itemScope ? undefined : onRoadmapChip} roadmapBusy={roadmapBusy} />
+            <MessageList messages={chat.data.messages} onSaveNote={setSavingReply} compact onSubChat={onSubChat} onExplainSimply={onExplainSimply} explainLabel={t.chipExplain} explainBusy={explainBusy} onNotice={onNotice} busy={send.isPending || regenerate.isPending} pendingText={pendingText} onRoadmapChip={itemScope ? undefined : onRoadmapChip} roadmapBusy={roadmapBusy} onRegenerate={(id) => regenerate.mutate(id)} regenerateBusy={regenerate.isPending} />
           </div>
         )}
       </ScrollArea>
@@ -3456,7 +3690,7 @@ function SubChatPanel({ chatId, data, t, invalidate, onErr, onNotice, onClose, o
             <div className="mb-2.5 flex flex-wrap gap-2">
               {[L("Explain with an example","Example se samjhao","उदाहरण से समझाएँ"), L("Tell me more simply","Aur simple me batao","और सरल भाषा में बताएँ"), L("Make a quiz on this topic","Is topic par quiz banao","इस विषय पर क्विज़ बनाएँ")].map((q) => (
                 <button key={q} type="button" disabled={send.isPending || lessonBusy}
-                  onClick={() => send.mutate(q)}
+                  onClick={() => send.mutate({ text: q })}
                   className="rounded-full border border-[var(--accent)]/50 bg-[var(--accent)]/10 px-3.5 py-1.5 text-[13px] font-bold text-[var(--accent-soft)] disabled:opacity-40">
                   {q}
                 </button>
@@ -3464,7 +3698,9 @@ function SubChatPanel({ chatId, data, t, invalidate, onErr, onNotice, onClose, o
             </div>
           )}
           {itemScope && <ItemChatDisclosure ai={data?.ai} item={itemScope} />}
-          <Composer placeholder={node ? L("Ask an extra question on this topic…","Is topic par extra sawal poochho…","इस विषय पर अतिरिक्त सवाल पूछें…") : itemScope ? `Ask about this ${itemScope}...` : t.subPlaceholder} variant="sub" busy={send.isPending || Boolean(lessonBusy)} onSend={(t) => send.mutate(t)} />
+          <Composer placeholder={node ? L("Ask an extra question on this topic…","Is topic par extra sawal poochho…","इस विषय पर अतिरिक्त सवाल पूछें…") : itemScope ? `Ask about this ${itemScope}...` : t.subPlaceholder} variant="sub" busy={send.isPending || regenerate.isPending || Boolean(lessonBusy)}
+            onStop={lessonBusy ? undefined : () => sendAbort.current?.abort()} onNotice={onNotice}
+            onSend={(t, attachments) => send.mutate({ text: t, attachments })} />
           <p className="mt-2.5 flex items-center justify-center gap-1.5 text-[11.5px] font-medium text-[var(--accent-soft)]/80">
             <ShieldCheck size={13} className="text-[var(--accent)]" /> Branch isolated — edits here won't affect the main chat.
           </p>
@@ -3511,7 +3747,7 @@ function NameEditor() {
   );
 }
 
-function ProfileView({ data, onPricing, onSettings }: { data: State; onPricing: () => void; onSettings: () => void }) {
+function ProfileView({ data, onPricing, onSettings, onHelp, onArchived }: { data: State; onPricing: () => void; onSettings: () => void; onHelp: () => void; onArchived: () => void }) {
   const displayName = useContext(DisplayNameContext);
   const [email, setEmail] = useState("");
   useEffect(() => { supabase?.auth.getUser().then(({ data: u }) => setEmail(u.user?.email ?? "")); }, []);
@@ -3544,6 +3780,8 @@ function ProfileView({ data, onPricing, onSettings }: { data: State; onPricing: 
         <div className="mt-6 flex flex-wrap gap-2.5">
           <button type="button" onClick={onPricing} className="rounded-full border border-[var(--accent)]/50 bg-[var(--accent)]/[0.08] px-4 py-2 text-sm font-bold text-[var(--accent-soft)] hover:bg-[var(--accent)] hover:text-[#141a05]">View plan</button>
           <button type="button" onClick={onSettings} className="rounded-full border border-[var(--border)] px-4 py-2 text-sm font-bold text-[var(--dim)] hover:text-white">Settings</button>
+          <button type="button" onClick={onHelp} className="rounded-full border border-[var(--border)] px-4 py-2 text-sm font-bold text-[var(--dim)] hover:text-white">Help</button>
+          <button type="button" onClick={onArchived} className="rounded-full border border-[var(--border)] px-4 py-2 text-sm font-bold text-[var(--dim)] hover:text-white">Archived chats</button>
           <button type="button" onClick={() => supabase?.auth.signOut()} className="rounded-full border border-[var(--border)] px-4 py-2 text-sm font-bold text-[var(--dim)] hover:text-white">Sign out</button>
         </div>
       </div>
@@ -3551,10 +3789,39 @@ function ProfileView({ data, onPricing, onSettings }: { data: State; onPricing: 
   );
 }
 
-function SettingsView({ data, t, prefs, onPrefs, prefsBusy, onPricing }: {
+function SettingsView({ data, t, prefs, onPrefs, prefsBusy, onPricing, onNotice, onHelp, onArchived }: {
   data: State; t: Strings; prefs: Prefs; onPrefs: (patch: Partial<Prefs>) => void; prefsBusy: boolean;
-  invalidate: () => void; onErr: (e: Error) => void; onPricing: () => void;
+  invalidate: () => void; onErr: (e: Error) => void; onPricing: () => void; onNotice: (t: string) => void;
+  onHelp: () => void; onArchived: () => void;
 }) {
+  const [custom, setCustom] = useState(prefs.customInstructions ?? "");
+  const [exporting, setExporting] = useState(false);
+  const [deleteText, setDeleteText] = useState("");
+  const [deleting, setDeleting] = useState(false);
+  useEffect(() => { setCustom(prefs.customInstructions ?? ""); }, [prefs.customInstructions]);
+  const downloadData = async () => {
+    setExporting(true);
+    try {
+      const exported = await api.exportData({});
+      const user = supabase ? (await supabase.auth.getUser()).data.user : null;
+      const payload = { ...exported, account: { email: user?.email ?? "", name: user?.user_metadata?.display_name ?? user?.user_metadata?.full_name ?? "" } };
+      const url = URL.createObjectURL(new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" }));
+      const a = document.createElement("a");
+      a.href = url; a.download = `twigora-data-${new Date().toISOString().slice(0, 10)}.json`; a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      onNotice("Your Twigora data download has started.");
+    } catch (e: any) { onNotice(e?.message ?? "Data download failed."); }
+    finally { setExporting(false); }
+  };
+  const deleteAccount = async () => {
+    if (deleteText !== "DELETE") return;
+    setDeleting(true);
+    try {
+      await api.deleteAccount({ confirmation: deleteText });
+      await supabase?.auth.signOut();
+      window.location.hash = "#/"; window.location.reload();
+    } catch (e: any) { onNotice(e?.message ?? "Account deletion failed."); setDeleting(false); }
+  };
   return (
     <div className="flex-1 overflow-y-auto scroll-slim px-4 pb-10 pt-6 sm:px-8">
       <div className="mx-auto max-w-2xl">
@@ -3605,11 +3872,129 @@ function SettingsView({ data, t, prefs, onPrefs, prefsBusy, onPricing }: {
           </p>
         </div>
 
+        <div className="mt-6 rounded-3xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-[var(--shadow-card)] sm:p-6">
+          <h2 className="text-lg font-bold text-white">Custom instructions</h2>
+          <p className="mt-1 text-sm leading-relaxed text-[var(--dim)]">Tell Twigora how you like answers — for example, “Always explain in simple Hinglish with one example.” This applies to new replies.</p>
+          <label className="mt-4 block text-sm font-semibold text-white" htmlFor="custom-instructions">Your instructions</label>
+          <textarea id="custom-instructions" value={custom} maxLength={2000} rows={4} onChange={(e) => setCustom(e.target.value)}
+            placeholder="e.g. Hamesha simple Hinglish me samjhao, short points aur ek example do."
+            className={`${inputCls} mt-2 resize-y`} />
+          <div className="mt-3 flex flex-wrap items-center gap-2.5">
+            <button type="button" disabled={prefsBusy || custom.trim() === (prefs.customInstructions ?? "")}
+              onClick={() => { onPrefs({ customInstructions: custom.trim() }); onNotice("Custom instructions saved."); }}
+              className="rounded-full border border-[var(--accent)]/50 bg-[var(--accent)]/[0.08] px-4 py-2 text-sm font-bold text-[var(--accent-soft)] disabled:opacity-40">
+              {prefsBusy ? "Saving…" : "Save instructions"}
+            </button>
+            {custom && <button type="button" onClick={() => { setCustom(""); onPrefs({ customInstructions: "" }); onNotice("Custom instructions cleared."); }}
+              className="rounded-full border border-[var(--border)] px-4 py-2 text-sm font-bold text-[var(--dim)] hover:text-white">Clear</button>}
+            <span className="text-xs text-[var(--dim)]">{custom.length}/2000</span>
+          </div>
+        </div>
+
+        <div className="mt-6 rounded-3xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-[var(--shadow-card)] sm:p-6">
+          <h2 className="text-lg font-bold text-white">Your data</h2>
+          <p className="mt-1 text-sm leading-relaxed text-[var(--dim)]">Download your chats, projects, files, roadmaps, checklist and settings as one JSON file. Your AI key is never included.</p>
+          <div className="mt-4 flex flex-wrap gap-2.5">
+            <button type="button" disabled={exporting} onClick={() => void downloadData()}
+              className="flex items-center gap-2 rounded-full border border-[var(--accent)]/50 bg-[var(--accent)]/[0.08] px-4 py-2 text-sm font-bold text-[var(--accent-soft)] disabled:opacity-40">
+              <Download size={15} /> {exporting ? "Preparing…" : "Download my data"}
+            </button>
+            <button type="button" onClick={onArchived} className="flex items-center gap-2 rounded-full border border-[var(--border)] px-4 py-2 text-sm font-bold text-[var(--dim)] hover:text-white"><Archive size={15} /> Archived chats</button>
+            <button type="button" onClick={onHelp} className="flex items-center gap-2 rounded-full border border-[var(--border)] px-4 py-2 text-sm font-bold text-[var(--dim)] hover:text-white"><CircleHelp size={15} /> Help</button>
+          </div>
+          <div className="mt-6 border-t border-red-400/20 pt-5">
+            <h3 className="font-bold text-red-200">Delete account</h3>
+            <p className="mt-1 text-sm leading-relaxed text-[var(--dim)]">This permanently deletes your account and all Twigora data. Download your data first if you want a copy. Type DELETE to confirm.</p>
+            <div className="mt-3 flex flex-wrap gap-2.5">
+              <input aria-label="Type DELETE to confirm account deletion" value={deleteText} onChange={(e) => setDeleteText(e.target.value)}
+                placeholder="DELETE" className="min-w-44 flex-1 rounded-full border border-red-400/30 bg-[var(--surface2)] px-4 py-2 text-sm font-bold text-white outline-none placeholder:text-[var(--dim)]" />
+              <button type="button" disabled={deleteText !== "DELETE" || deleting} onClick={() => void deleteAccount()}
+                className="rounded-full bg-red-500 px-4 py-2 text-sm font-bold text-white disabled:opacity-40">
+                {deleting ? "Deleting…" : "Delete my account"}
+              </button>
+            </div>
+          </div>
+        </div>
+
       </div>
     </div>
   );
 }
 
+
+function HelpView({ onSettings, onArchived }: { onSettings: () => void; onArchived: () => void }) {
+  const items: [string, string][] = [
+    ["Chat and sub-chat", "Ask in the main chat. Stuck on one point? Press Sub-chat under that answer — a separate branch opens and the main chat stays clean."],
+    ["Attach a file", "Use the paperclip in any chat for TXT, Markdown, CSV, JSON or a text-based PDF. Scanned/image PDFs have no readable text yet, so paste their text into a note."],
+    ["Roadmaps and quiz", "Press Roadmap or type what you want to learn. Open a subtopic for its lesson and exercises, tick it done, or make a five-question quiz."],
+    ["Pin and archive", "Use the three dots beside a chat in the sidebar, or Chat options inside the chat. Archived chats stay saved under Archived chats."],
+    ["Voice", "Tap the mic to speak your question where the browser supports it (Chrome works best). Use Read aloud under an answer to hear it; tap again to stop."],
+    ["Stop and regenerate", "While Twigora is replying, press Stop. Under the latest answer, Regenerate asks for a fresh reply to the same question."],
+    ["Custom instructions", "In Settings, save how you like answers — simple Hinglish, short points, examples — and new replies will follow it."],
+    ["Your data", "Settings has Download my data and Delete account. Download first if you want a copy before deleting."],
+    ["Login trouble", "Google sign-in is the easiest route right now. Email confirmation and password-reset mail are limited until a custom domain and mail setup are added."],
+    ["Payments", "Payments are not live yet. Prices shown are a preview and nothing is charged."],
+  ];
+  return (
+    <div className="flex-1 overflow-y-auto scroll-slim px-4 pb-10 pt-6 sm:px-8">
+      <div className="mx-auto max-w-2xl">
+        <h1 className="text-3xl font-extrabold tracking-tight text-white">Help</h1>
+        <p className="mt-1.5 text-[15px] leading-relaxed text-[var(--dim)]">Quick answers for using Twigora. Press Ctrl+K or Cmd+K to search chats, projects and roadmaps.</p>
+        <div className="mt-6 space-y-3">
+          {items.map(([title, body]) => (
+            <section key={title} className="rounded-3xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-[var(--shadow-card)]">
+              <h2 className="font-bold text-white">{title}</h2>
+              <p className="mt-1 text-sm leading-relaxed text-[var(--dim)]">{body}</p>
+            </section>
+          ))}
+        </div>
+        <div className="mt-6 flex flex-wrap gap-2.5">
+          <button type="button" onClick={onSettings} className="rounded-full border border-[var(--accent)]/50 bg-[var(--accent)]/[0.08] px-4 py-2 text-sm font-bold text-[var(--accent-soft)]">Open Settings</button>
+          <button type="button" onClick={onArchived} className="rounded-full border border-[var(--border)] px-4 py-2 text-sm font-bold text-[var(--dim)] hover:text-white">Archived chats</button>
+          <a href="/privacy" className="rounded-full border border-[var(--border)] px-4 py-2 text-sm font-bold text-[var(--dim)] hover:text-white">Privacy</a>
+          <a href="/terms" className="rounded-full border border-[var(--border)] px-4 py-2 text-sm font-bold text-[var(--dim)] hover:text-white">Terms</a>
+          <a href="/refund" className="rounded-full border border-[var(--border)] px-4 py-2 text-sm font-bold text-[var(--dim)] hover:text-white">Refunds</a>
+        </div>
+        <p className="mt-5 text-sm leading-relaxed text-[var(--dim)]">A public support contact will be added before paid plans launch. Until then, use this page and Settings for account and data controls.</p>
+      </div>
+    </div>
+  );
+}
+
+function ArchivedView({ data, onChat, onUnarchive, onDelete }: {
+  data: State; onChat: (id: number) => void; onUnarchive: (id: number) => void; onDelete: (id: number) => void;
+}) {
+  const chats = data.chats.filter((c) => c.kind === "main" && c.archived && c.messageCount > 0);
+  const [confirmId, setConfirmId] = useState<number | null>(null);
+  return (
+    <div className="flex-1 overflow-y-auto scroll-slim px-4 pb-10 pt-6 sm:px-8">
+      <div className="mx-auto max-w-2xl">
+        <h1 className="text-3xl font-extrabold tracking-tight text-white">Archived chats</h1>
+        <p className="mt-1.5 text-[15px] text-[var(--dim)]">Archived chats are hidden from Recent and Search, but nothing is deleted.</p>
+        <div className="mt-6 space-y-2.5">
+          {chats.length === 0 && <p className="rounded-3xl border border-dashed border-[var(--border)] p-6 text-center text-sm text-[var(--dim)]">No archived chats yet.</p>}
+          {chats.map((c) => (
+            <div key={c.id} className="flex flex-wrap items-center gap-2 rounded-3xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-[var(--shadow-card)]">
+              <button type="button" onClick={() => onChat(c.id)} className="min-w-0 flex-1 text-left">
+                <span className="block truncate font-semibold text-white">{displayTitle(c.title)}</span>
+                <span className="block text-xs text-[var(--dim)]">{c.messageCount} messages · Updated {relDay(c.updatedAt)}</span>
+              </button>
+              <button type="button" onClick={() => onUnarchive(c.id)} className="flex items-center gap-1.5 rounded-full border border-[var(--accent)]/50 px-3.5 py-1.5 text-[13px] font-bold text-[var(--accent-soft)]"><ArchiveRestore size={14} /> Unarchive</button>
+              {confirmId === c.id ? (
+                <>
+                  <button type="button" onClick={() => onDelete(c.id)} className="rounded-full bg-red-500 px-3.5 py-1.5 text-[13px] font-bold text-white">Yes, delete</button>
+                  <button type="button" onClick={() => setConfirmId(null)} className="rounded-full bg-[var(--surface2)] px-3.5 py-1.5 text-[13px] font-bold text-white">Cancel</button>
+                </>
+              ) : (
+                <button type="button" onClick={() => setConfirmId(c.id)} className="rounded-full border border-[var(--border)] px-3.5 py-1.5 text-[13px] font-bold text-red-300">Delete</button>
+              )}
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
 
 function RoadmapModal({ projectId, chatId, onClose, invalidate, onErr, onCreated }: {
   projectId: number | null; chatId: number | null; onClose: () => void;
