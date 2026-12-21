@@ -35,6 +35,16 @@ export function AuthGate({ children }: { children: (session: Session) => ReactNo
   if (!ready) return <Shell><p>Loading…</p></Shell>;
   if (session) return <>{children(session)}</>;
 
+  async function google() {
+    if (!supabase) return;
+    setBusy(true); setMsg("");
+    const { error } = await supabase.auth.signInWithOAuth({
+      provider: "google",
+      options: { redirectTo: window.location.origin },
+    });
+    if (error) { setMsg(error.message); setBusy(false); }
+  }
+
   async function submit() {
     if (!supabase) return;
     setBusy(true); setMsg("");
@@ -50,6 +60,12 @@ export function AuthGate({ children }: { children: (session: Session) => ReactNo
     <Shell>
       <h1>🌿 twigora</h1>
       <p>Sub-chat branches, projects your AI remembers, and roadmap learning.</p>
+      <button className="google" disabled={busy} onClick={google}>
+        <span aria-hidden="true" style={{ fontWeight: 800 }}>G</span> Continue with Google
+      </button>
+      <div aria-hidden="true" style={{ display: "flex", alignItems: "center", gap: 12, color: "#aba698", fontSize: 12 }}>
+        <span style={{ flex: 1, height: 1, background: "rgba(255,244,214,.14)" }} />or<span style={{ flex: 1, height: 1, background: "rgba(255,244,214,.14)" }} />
+      </div>
       <label>Email<input type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} /></label>
       <label>Password<input type="password" autoComplete={mode === "up" ? "new-password" : "current-password"} value={password} onChange={(e) => setPassword(e.target.value)} onKeyDown={(e) => e.key === "Enter" && submit()} /></label>
       {msg && <p role="status">{msg}</p>}
@@ -85,6 +101,7 @@ function Shell({ children }: { children: ReactNode }) {
         .tw-auth button{background:#c6f135;color:#0a1403;border:0;border-radius:12px;padding:12px;
           font:inherit;font-weight:700;cursor:pointer}
         .tw-auth button:disabled{opacity:.5}.tw-auth button.ghost{background:transparent;color:#d8f78a;font-weight:600}
+        .tw-auth button.google{background:#fafafa;color:#171717;display:flex;align-items:center;justify-content:center;gap:10px}
       `}</style>
       <div className="tw-auth">{children}</div>
     </div>
