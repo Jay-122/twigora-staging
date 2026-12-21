@@ -101,3 +101,4 @@ test.describe("Twigora public link", () => {
     await expect(page.getByLabel("Password")).toBeHidden({ timeout: 20_000 });
   });
 });
+
