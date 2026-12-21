@@ -1,0 +1,9 @@
+dist
+node_modules
+coverage
+package-lock.json
+# Legacy mega-file: format feature-by-feature as it splits, not in one
+# giant diff that hides real changes. New files are always formatted.
+src/App.tsx
+api/actions.ts
+qa

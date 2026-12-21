@@ -6,6 +6,7 @@ Design: dark olive-gold/lime, leaf logo, background image. System labels
 English; AI replies in the user's language; user names never translated.
 
 ## Architecture
+
 - **Frontend:** Vite + React (ported `src/App.tsx` from the Muse Space) on Vercel.
 - **Auth + DB:** Supabase Auth (email/password) + Postgres. Every table has
   `user_id`; RLS policies + server-side JWT verification = per-user isolation.
@@ -20,6 +21,7 @@ English; AI replies in the user's language; user names never translated.
   `image_url` columns exist for later.
 
 ## Deploy steps (Jay — accounts are yours, ~15 min)
+
 1. **Supabase** (supabase.com): New project (free tier) → SQL Editor → paste
    `supabase/schema.sql` → Run. Then Settings → API: copy Project URL,
    `anon` key, and `service_role` key. Authentication → Providers → Email:
@@ -39,11 +41,13 @@ English; AI replies in the user's language; user names never translated.
    Trademark check still pending — do it before selling.
 
 ## Existing installations
+
 Apply `supabase/migrations/20261220_ai_settings_server_only.sql` to revoke browser-role
 access to AI credential storage before deploying this code. When using Gemini, explicitly
 set `AI_PROVIDER=gemini` and a compatible `AI_MODEL`.
 
 ## Local dev
+
 ```bash
 cp .env.example .env.local   # fill your own Supabase values
 npm install
@@ -52,11 +56,13 @@ npm run build                # production build check
 ```
 
 ## Costs (honest)
+
 Beta on free tiers: ₹0. Paid hosting (~₹4,200/mo Vercel Pro + Supabase Pro)
 and Razorpay only after 20–50 beta users prove usage / willingness to pay
 ₹199. Pricing page is demo — payment is NOT live.
 
 ## 22 Dec ChatGPT-parity update
+
 Added pin/archive chats, chat file attach (TXT/Markdown/CSV/JSON/text-based PDF),
 Stop, Regenerate, custom instructions, data download, delete account, Help,
 voice input and read aloud. Existing installations should apply

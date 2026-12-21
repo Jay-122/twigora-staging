@@ -1,0 +1,6 @@
+title = "Twigora gitleaks"
+[extend]
+useDefault = true
+[allowlist]
+description = "Env example placeholders only — never real values"
+paths = ['''^\.env\.example$''']
