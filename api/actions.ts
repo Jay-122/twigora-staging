@@ -398,16 +398,28 @@ function noteDraft(args: any) {
 
 const actions: Record<string, (ctx: Ctx, args: any) => Promise<any>> = {
   async getState(ctx) {
-    const [ps, cs, fs, rms, nodes, msgs, checklist] = await Promise.all([
+    // Initial load must stay light: message bodies (with up to 90k of
+    // attachment text each) are never needed here — only counts, activity
+    // timestamps and which chats contain a quiz. Fetching every message's
+    // full content made first load slower with every chat ever sent.
+    const msgMeta = ctx.db.from("messages").select("chat_id,role,created_at").eq("user_id", ctx.userId);
+    const quizRows = (pattern: string) =>
+      ctx.db.from("messages").select("chat_id").eq("user_id", ctx.userId).eq("role", "assistant").ilike("content", pattern);
+    const [ps, cs, fs, rms, nodes, msgs, quizA, quizB, checklist, prefsRes, ai] = await Promise.all([
       rows(ctx, "projects", ["id", false]), rows(ctx, "chats", ["updated_at", false]),
       rows(ctx, "files", ["id", false]), rows(ctx, "roadmaps", ["id", false]),
-      rows(ctx, "roadmap_nodes", ["sort", true]), rows(ctx, "messages"),
+      rows(ctx, "roadmap_nodes", ["sort", true]),
+      msgMeta.then((r: any) => { if (r.error) throw new Error(r.error.message); return r.data ?? []; }),
+      quizRows("%```quiz%").then((r: any) => r.data ?? []),
+      quizRows('%"questions"%').then((r: any) => r.data ?? []),
       rows(ctx, "checklist_items", ["id", false]),
+      ctx.db.from("app_settings").select("*").eq("user_id", ctx.userId).maybeSingle(),
+      aiStatus(ctx),
     ]);
+    const prefs = prefsRes.data;
     const count = new Map<number, number>(); const quizChats = new Set<number>();
-    for (const m of msgs) { count.set(m.chat_id, (count.get(m.chat_id) ?? 0) + 1);
-      if (m.role === "assistant" && (/```quiz/.test(m.content) || /"questions"\s*:/.test(m.content))) quizChats.add(m.chat_id); }
-    const { data: prefs } = await ctx.db.from("app_settings").select("*").eq("user_id", ctx.userId).maybeSingle();
+    for (const m of msgs) count.set(m.chat_id, (count.get(m.chat_id) ?? 0) + 1);
+    for (const m of [...quizA, ...quizB]) quizChats.add(m.chat_id);
     return {
       projects: ps.map((p) => ({ id: p.id, name: p.name, description: p.description,
         fileCount: fs.filter((f) => f.project_id === p.id).length,
@@ -415,7 +427,7 @@ const actions: Record<string, (ctx: Ctx, args: any) => Promise<any>> = {
         createdAt: p.created_at, imageUrl: p.image_url ?? null })),
       chats: cs.map((c) => chatOut(c, count.get(c.id) ?? 0, quizChats.has(c.id))),
       files: fs.map((f) => ({ id: f.id, projectId: f.project_id, name: f.name, fileType: f.file_type, content: f.content, noteVersion: f.note_version ?? 0, createdAt: f.created_at })),
-      ai: await aiStatus(ctx),
+      ai,
       roadmaps: rms.map((r) => ({ id: r.id, projectId: r.project_id, chatId: r.chat_id, title: r.title, goal: r.goal, updatedAt: r.updated_at, imageUrl: r.image_url ?? null })),
       roadmapNodes: nodes.map((n) => ({ id: n.id, roadmapId: n.roadmap_id, parentNodeId: n.parent_node_id, code: n.code, title: n.title, summary: n.summary, done: n.done === 1, branchChatId: n.branch_chat_id })),
       checklistItems: checklist.map((c) => ({

@@ -7,5 +7,3 @@ package-lock.json
 src/App.tsx
 api/actions.ts
 qa
-# Manual format workflow: excluded from its own Prettier run.
-.github/workflows/prettier-format.yml
