@@ -1,0 +1,59 @@
+name: Unpack Twigora zip
+
+on:
+  push:
+    branches: [import-22dec-jitter-fix]
+    paths: [twigora-deploy-22dec.zip]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  unpack:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: import-22dec-jitter-fix
+          fetch-depth: 0
+      - name: Unpack and commit package
+        run: |
+          set -euo pipefail
+          test -f twigora-deploy-22dec.zip
+          sha256sum twigora-deploy-22dec.zip
+          unzip -l twigora-deploy-22dec.zip
+          rm -rf /tmp/twigora-import
+          mkdir -p /tmp/twigora-import
+          unzip -q twigora-deploy-22dec.zip -d /tmp/twigora-import
+          SRC=/tmp/twigora-import
+          if [ ! -f "$SRC/package.json" ]; then
+            COUNT=$(find "$SRC" -mindepth 1 -maxdepth 1 -type d | wc -l)
+            if [ "$COUNT" -eq 1 ]; then
+              SRC=$(find "$SRC" -mindepth 1 -maxdepth 1 -type d)
+            fi
+          fi
+          test -f "$SRC/package.json"
+          echo "Package root: $SRC"
+          if [ -d "$SRC/.github" ]; then
+            echo "Zip .github vs existing .github (existing workflows are preserved; GITHUB_TOKEN cannot push workflow files):"
+            diff -qr .github "$SRC/.github" || true
+            rm -rf "$SRC/.github"
+          fi
+          find . -mindepth 1 -maxdepth 1 ! -name .git ! -name .github -exec rm -rf {} +
+          cp -a "$SRC"/. .
+          rm -f twigora-deploy-22dec.zip .github/workflows/unpack-twigora.yml
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git status --short
+          git diff --cached --stat
+          CHANGED=$(git diff --cached --name-only -- . ':(exclude)twigora-deploy-22dec.zip' ':(exclude).github/workflows/unpack-twigora.yml')
+          if [ -z "$CHANGED" ]; then
+            echo "::error::Package is identical to current main; refusing a no-op import."
+            exit 1
+          fi
+          echo "Changed package files:"
+          echo "$CHANGED"
+          git commit -m "Import latest Twigora jitter fix package (22 Dec)"
+          git push origin HEAD:import-22dec-jitter-fix
