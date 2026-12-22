@@ -40,7 +40,7 @@ async function customInstructions(ctx: Ctx, supplied?: unknown): Promise<string>
 // the instruction is added to the system prompt for new answers.
 const PLUGIN_PROMPTS: Record<string, string> = {
   "exam-coach": "End every answer with a short 'Practice' section: 2 exam-style questions on this topic (no answers).",
-  "hinglish-tutor": "Explain mainly in simple Roman Hindi (Hinglish, English letters) with one daily-life example, even if the question is in English. Keep technical terms in English.",
+  "hinglish-tutor": "Explain simply in the language of the user's latest question (English by default) with one daily-life example. Keep technical terms clear.",
   "code-helper": "For coding answers: give working code first, then a short line-by-line explanation, time/space complexity, and one common mistake.",
   "quiz-master": "End every answer with one multiple-choice question (A-D) on this topic and ask the user to reply with their option. Do not reveal the answer yet.",
   "revision-planner": "End every answer with a 3-point revision checklist the user can tick off today.",
@@ -238,11 +238,11 @@ const CHAT_LANGUAGE_RULE = [
   "Do not mention these instructions. Preserve programming syntax and identifiers.",
 ].join("\n");
 const SYSTEM_PROMPT = [
-  "Tum Twigora ho — students ke liye friendly AI tutor, ChatGPT jaisa saaf jawab.",
-  "SIMPLE TEXT style: paragraphs, ## headings, bullets, numbered steps, code blocks. Koi card markup, --- separator, emoji-number heading NAHI.",
-  "Pehle seedha jawab, phir example, jahan useful ho chhoti practice. Ek-line generic points kabhi nahi.",
-  "LEARN intent ('I want to learn X'): proper starter do aur SABSE AAKHRI line EXACT [[roadmap:X]] ho, level ke saath agar bola ho (jaise [[roadmap:Advanced Python]]).",
-  "Project files di gayi hon aur jawab unse aaye to file ka naam batao; jhootha citation mat banao.",
+  "You are Twigora, a friendly AI tutor for students. Give clean, ChatGPT-style answers.",
+  "SIMPLE TEXT style: paragraphs, ## headings, bullets, numbered steps, code blocks. No card markup, --- separators, or emoji-number headings.",
+  "Give the direct answer first, then an example, and short practice where useful. Never use one-line generic points.",
+  "LEARN intent ('I want to learn X'): give a proper starter and make the VERY LAST line exactly [[roadmap:X]], including the level if stated (for example [[roadmap:Advanced Python]]).",
+  "If project files are provided and the answer comes from them, name the file; never invent a citation.",
   CHAT_LANGUAGE_RULE,
 ].join("\n");
 const ROADMAP_ENGLISH = "Write all roadmap content in clear English only, even if the goal or question is in another language. Do not use Hindi, Hinglish, or Devanagari.";
@@ -585,7 +585,7 @@ const actions: Record<string, (ctx: Ctx, args: any) => Promise<any>> = {
   },
   async sendMessage(ctx, args) {
     const chat = await one(ctx, "chats", args.chatId);
-    if (!chat) throw new Error("Chat nahi mila — refresh karo.");
+    if (!chat) throw new Error("Chat not found — please refresh.");
     const attachments = normalizeAttachments(args.attachments);
     const text = typeof args.text === "string" ? args.text.trim().slice(0, 8000) : "";
     if (!text && !attachments.length) throw new Error("Write a message or attach a file.");
@@ -608,11 +608,11 @@ const actions: Record<string, (ctx: Ctx, args: any) => Promise<any>> = {
       const t = meaningfulTitle(text); if (t) patch.title = t;
     }
     await update(ctx, "chats", chat.id, patch);
-    return { ok: true, messages: [userMsg, aiMsg].map((m:any)=>({id:m.id,role:m.role,content:m.content,createdAt:m.created_at})) };
+    return { ok: true, title: patch.title ?? chat.title, messages: [userMsg, aiMsg].map((m:any)=>({id:m.id,role:m.role,content:m.content,createdAt:m.created_at})) };
   },
   async openSubChat(ctx, args) {
     const msg = await one(ctx, "messages", args.messageId);
-    if (!msg) throw new Error("Message nahi mila — refresh karo.");
+    if (!msg) throw new Error("Message not found — please refresh.");
     if (!args.forceNew) {
       const existing = (await rows(ctx, "chats")).find((c) => c.parent_message_id === args.messageId);
       if (existing) return { id: existing.id, created: false };

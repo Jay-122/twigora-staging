@@ -29,23 +29,12 @@ export default tseslint.config(
   },
   {
     files: ["api/**/*.ts", "tests/**/*.ts", "scripts/**/*.mjs", "*.config.{js,ts}"],
-    languageOptions: { globals: { ...globals.node, ...globals.browser } },
+    languageOptions: { globals: globals.node },
     rules: {
       "@typescript-eslint/no-explicit-any": "warn",
       "@typescript-eslint/no-unused-vars": ["warn", { argsIgnorePattern: "^_", varsIgnorePattern: "^_" }],
       "no-empty": ["warn", { allowEmptyCatch: true }],
       "preserve-caught-error": "warn",
-    },
-  },
-  {
-    files: ["e2e/**/*.js"],
-    languageOptions: {
-      sourceType: "commonjs",
-      globals: { ...globals.node, ...globals.browser },
-    },
-    rules: {
-      "@typescript-eslint/no-unused-vars": "warn",
-      "@typescript-eslint/no-require-imports": "off",
     },
   },
 );

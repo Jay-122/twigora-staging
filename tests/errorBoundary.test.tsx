@@ -13,7 +13,7 @@ describe("ErrorBoundary", () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     let crash = true;
     const { rerender } = render(<ErrorBoundary>{crash ? <Boom /> : <p>App wapas aa gaya</p>}</ErrorBoundary>);
-    expect(screen.getByRole("alert")).toHaveTextContent("Kuch galat ho gaya");
+    expect(screen.getByRole("alert")).toHaveTextContent("Something went wrong");
     expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Reload page" })).toBeInTheDocument();
     crash = false;
