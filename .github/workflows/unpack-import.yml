@@ -18,14 +18,19 @@ jobs:
         run: |
           set -euxo pipefail
           test -f twigora-deploy-22dec.zip
-          rm -rf /tmp/pkg /tmp/keep && mkdir -p /tmp/pkg /tmp/keep
+          rm -rf /tmp/pkg /tmp/keep /tmp/keep-github && mkdir -p /tmp/pkg /tmp/keep
           unzip -q twigora-deploy-22dec.zip -d /tmp/pkg
           ls -la /tmp/pkg
           test -f /tmp/pkg/package.json
           test -d /tmp/pkg/src
+          cp -a .github /tmp/keep-github
           for d in qa e2e; do if [ -d "$d" ]; then cp -a "$d" "/tmp/keep/$d"; fi; done
           find . -mindepth 1 -maxdepth 1 ! -name .git ! -name .github -exec rm -rf {} +
           cp -a /tmp/pkg/. ./
+          echo "PACKAGE_GITHUB_DIFF_START"
+          diff -ru /tmp/keep-github /tmp/pkg/.github || true
+          echo "PACKAGE_GITHUB_DIFF_END"
+          rm -rf .github && cp -a /tmp/keep-github .github
           for d in qa e2e; do if [ ! -e "$d" ] && [ -d "/tmp/keep/$d" ]; then cp -a "/tmp/keep/$d" "$d"; fi; done
           rm -f twigora-deploy-22dec.zip .github/workflows/unpack-import.yml
           ls -la
