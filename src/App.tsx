@@ -1037,7 +1037,7 @@ export function App() {
     try { localStorage.setItem(PREFS_KEY, JSON.stringify(prefs)); } catch { /* ignore */ }
   }, [prefs]);
 
-  const state = useQuery({ queryKey: ["state"], queryFn: () => api.getState({}), placeholderData: (prev) => prev, refetchOnWindowFocus: false });
+  const state = useQuery({ queryKey: ["state"], queryFn: () => api.getState({}), placeholderData: (prev) => prev, refetchOnWindowFocus: false, staleTime: 30_000 });
   const invalidate = async () => {
     await Promise.all([qc.invalidateQueries({ queryKey: ["state"] }), qc.invalidateQueries({ queryKey: ["chat"] })]);
   };
