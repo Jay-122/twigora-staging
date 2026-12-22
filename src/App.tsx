@@ -2181,7 +2181,7 @@ function HomeView({ data, t, busy, coversBusy, range, onRange, onAsk, onProject,
                       {focus.total === 0 ? (addPeriod ? "Add your first goal" : range === "lastWeek" ? "No goals last week" : "No goals yet") : focus.done === focus.total ? "All goals done — great work" : `You're on a roll — ${focus.done} of ${focus.total} goals done`}
                     </p>
                     <p className="mt-1.5 flex flex-wrap items-center gap-x-2 text-[13.5px] text-[var(--dim)]">
-                      {rangeCount} questions {range === "all" ? "in total" : rangeLabel.toLowerCase()}
+                      {focus.done} of {focus.total} goals done • {rangeCount} questions asked {range === "all" ? "in total" : rangeLabel.toLowerCase()}
                       <span aria-hidden="true">•</span>
                       <span className="flex items-center gap-1 font-semibold text-orange-300">
                         <FlameIcon size={14} /> {stats.streak} day streak
