@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import type { Session } from "@supabase/supabase-js";
 import { supabase, supabaseConfigured } from "./supabase";
 import bgImage from "./assets/background.webp";
+import { RECOVERY_STORAGE_KEY, isPasswordRecoveryUrl, passwordRecoveryError } from "./lib/passwordRecovery";
 
 // Login gate: Twigora beta is per-user, so nobody enters without an account.
 // System labels stay English; user-created names are never translated.
@@ -14,6 +15,16 @@ export function AuthGate({ children }: { children: (session: Session) => ReactNo
   const [password, setPassword] = useState("");
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
+  // A reset link creates a recovery session; it must land on the
+  // set-new-password form, never straight inside the account. The flag is
+  // kept in sessionStorage so a reload mid-reset cannot skip the form.
+  const [recovery, setRecovery] = useState(
+    () =>
+      isPasswordRecoveryUrl(window.location.hash, window.location.search) ||
+      sessionStorage.getItem(RECOVERY_STORAGE_KEY) === "1",
+  );
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
 
   useEffect(() => {
     if (!supabase) return;
@@ -21,7 +32,19 @@ export function AuthGate({ children }: { children: (session: Session) => ReactNo
       setSession(data.session);
       setReady(true);
     });
-    const { data } = supabase.auth.onAuthStateChange((_e, s) => setSession(s));
+    if (isPasswordRecoveryUrl(window.location.hash, window.location.search)) {
+      sessionStorage.setItem(RECOVERY_STORAGE_KEY, "1");
+      setRecovery(true);
+    }
+    const linkError = passwordRecoveryError(window.location.hash, window.location.search);
+    if (linkError) setMsg(`${linkError}. Request a new reset link below.`);
+    const { data } = supabase.auth.onAuthStateChange((event, s) => {
+      if (event === "PASSWORD_RECOVERY") {
+        sessionStorage.setItem(RECOVERY_STORAGE_KEY, "1");
+        setRecovery(true);
+      }
+      setSession(s);
+    });
     return () => data.subscription.unsubscribe();
   }, []);
 
@@ -42,6 +65,46 @@ export function AuthGate({ children }: { children: (session: Session) => ReactNo
         <p>Loading…</p>
       </Shell>
     );
+  if (recovery) {
+    return (
+      <Shell>
+        <h1>🌿 twigora</h1>
+        <p>Set a new password for your account.</p>
+        {session ? (
+          <>
+            <label>
+              New password
+              <input
+                type="password"
+                autoComplete="new-password"
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+              />
+            </label>
+            <label>
+              Confirm new password
+              <input
+                type="password"
+                autoComplete="new-password"
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+                onKeyDown={(e) => e.key === "Enter" && saveNewPassword()}
+              />
+            </label>
+            {msg && <p role="status">{msg}</p>}
+            <button disabled={busy || newPassword.length < 6} onClick={saveNewPassword}>
+              {busy ? "Please wait…" : "Save new password"}
+            </button>
+          </>
+        ) : (
+          <p role="status">{msg || "This reset link is invalid or has expired. Go back and request a new one."}</p>
+        )}
+        <button className="ghost" disabled={busy} onClick={cancelRecovery}>
+          Back to sign in
+        </button>
+      </Shell>
+    );
+  }
   if (session) return <>{children(session)}</>;
 
   async function google() {
@@ -65,8 +128,52 @@ export function AuthGate({ children }: { children: (session: Session) => ReactNo
     }
     setBusy(true);
     setMsg("");
-    const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), { redirectTo: window.location.origin });
+    const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
+      redirectTo: `${window.location.origin}/?password-reset=1`,
+    });
     setMsg(error ? error.message : "Password reset link sent — check your email inbox.");
+    setBusy(false);
+  }
+
+  async function saveNewPassword() {
+    if (!supabase) return;
+    if (newPassword.length < 6) {
+      setMsg("Password must be at least 6 characters.");
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setMsg("Both passwords do not match. Type the same password twice.");
+      return;
+    }
+    setBusy(true);
+    setMsg("");
+    const { error } = await supabase.auth.updateUser({ password: newPassword });
+    if (error) {
+      setMsg(error.message);
+      setBusy(false);
+      return;
+    }
+    // Password is saved in Supabase. Sign the recovery session out so the
+    // user proves the new password by signing in with it.
+    sessionStorage.removeItem(RECOVERY_STORAGE_KEY);
+    await supabase.auth.signOut();
+    setSession(null);
+    setRecovery(false);
+    setNewPassword("");
+    setConfirmPassword("");
+    setMode("in");
+    setMsg("Password updated. Sign in with your new password.");
+    setBusy(false);
+  }
+
+  async function cancelRecovery() {
+    if (!supabase) return;
+    setBusy(true);
+    sessionStorage.removeItem(RECOVERY_STORAGE_KEY);
+    await supabase.auth.signOut();
+    setSession(null);
+    setRecovery(false);
+    setMsg("");
     setBusy(false);
   }
 
