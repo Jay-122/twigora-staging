@@ -30,9 +30,9 @@ export class ErrorBoundary extends Component<Props, State> {
           <p aria-hidden="true" className="text-3xl">
             🌿
           </p>
-          <h1 className="mt-3 text-xl font-extrabold">Kuch galat ho gaya</h1>
+          <h1 className="mt-3 text-xl font-extrabold">Something went wrong</h1>
           <p className="mt-2 text-sm leading-6 text-zinc-400">
-            Tumhara data safe hai. Ek baar phir try karo — phir bhi na chale toh page reload karo.
+            Your data is safe. Try again — if it still does not work, reload the page.
           </p>
           <div className="mt-5 flex flex-wrap justify-center gap-2.5">
             <button

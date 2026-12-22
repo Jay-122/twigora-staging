@@ -680,3 +680,9 @@ body {
 [data-theme="light"] .sidebar-grad {
   background: rgba(239, 238, 228, 0.92);
 }
+
+/* Vercel Preview toolbar is injected for team members only; keep it out of
+   the product UI. Proper off switch: Vercel project Settings > Toolbar. */
+vercel-live-feedback {
+  display: none !important;
+}
