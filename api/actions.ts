@@ -134,7 +134,7 @@ async function callAiOnce(cfg: AiConfig, system: string, turns: { role: string; 
           messages: [{ role: "system", content: system }, ...turns],
         }),
       });
-      if (!res.ok) throw new Error(res.status === 429 ? "Free AI limit reached — try again in a while." : "Real AI did not reply — check the server AI key in Vercel env vars.");
+      if (!res.ok) throw new Error(res.status === 429 ? "Twigora has reached today's free limit. Please try again tomorrow." : "Real AI did not reply — check the server AI key in Vercel env vars.");
       const data: any = await res.json();
       const c = data.choices?.[0]?.message?.content;
       return cleanAiText(typeof c === "string" ? c : "");
@@ -148,7 +148,7 @@ async function callAiOnce(cfg: AiConfig, system: string, turns: { role: string; 
         generationConfig: { maxOutputTokens: maxTokens, temperature: 0.7 },
       }),
     });
-    if (!res.ok) throw new Error("Real AI did not reply — check the server AI key in Vercel env vars.");
+    if (!res.ok) throw new Error(res.status === 429 ? "Twigora has reached today's free limit. Please try again tomorrow." : "Real AI did not reply — check the server AI key in Vercel env vars.");
     const data: any = await res.json();
     return cleanAiText((data.candidates?.[0]?.content?.parts ?? []).filter((p: any) => !p.thought).map((p: any) => p.text ?? "").join(""));
   } finally { clearTimeout(timer); }
@@ -184,7 +184,7 @@ async function checkAiGuard(ctx: Ctx): Promise<void> {
     const reason = aiBlockReason({ userLastMinute, userToday, globalToday, globalCostTodayUsd }, limits);
     if (reason) throw new Error(reason);
   } catch (e: any) {
-    if (e?.message && /wait a minute|free questions khatm|AI is busy/.test(e.message)) throw e;
+    if (e?.message && /wait a minute|free question limit|today's free limit/.test(e.message)) throw e;
     const { data } = await ctx.db.from("ai_settings").select("usage_date,usage_count").eq("user_id", ctx.userId).maybeSingle();
     const used = data?.usage_date === todayKey() ? data.usage_count : 0;
     const reason = aiBlockReason({ userLastMinute: 0, userToday: used, globalToday: 0, globalCostTodayUsd: 0 }, limits);
@@ -871,7 +871,7 @@ export default async function handler(req: any, res: any) {
     return res.status(200).json(result);
   } catch (e: any) {
     const message = e?.message ?? "Server error";
-    const status = /wait a minute|free questions khatm|AI is busy|Free AI limit/.test(message) ? 429 : 500;
+    const status = /wait a minute|free question limit|today's free limit/.test(message) ? 429 : 500;
     console.error(aiLogLine({ requestId, status, latencyMs: Date.now() - startedAt, error: String(message).slice(0, 200) }));
     return res.status(status).json({ error: message, requestId });
   }

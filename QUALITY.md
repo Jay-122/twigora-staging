@@ -28,7 +28,7 @@ node --import ./qa/register-typescript.mjs --test qa/api-smoke.mts qa/focus-api-
 
 ## Backend guard (api/aiGuard.ts + api/actions.ts)
 
-- Rate limit: 10 AI calls/min/user, 50/user/day, 500 global/day,
+- Rate limit: 10 AI calls/min/user, 50/user/day, 90 global/day (Groq free ~100/day ke andar),
   $5/day estimated cost cap. Sab env se badal sakte ho
   (`AI_RATE_LIMIT_PER_MINUTE`, `AI_DAILY_LIMIT_PER_USER`,
   `AI_GLOBAL_DAILY_LIMIT`, `AI_DAILY_COST_CAP_USD`).
@@ -41,7 +41,7 @@ node --import ./qa/register-typescript.mjs --test qa/api-smoke.mts qa/focus-api-
   Migration se pehle deploy ho jaye toh guard purane daily counter par
   fallback karta hai — chat tootta nahi, sirf per-minute/global cap
   tab tak nahi lagta.
-- Limit hit = HTTP 429 + saaf Hinglish message, chat me dikhta hai.
+- Limit hit = HTTP 429 + saaf English message (today's free limit, kal phir try karo), chat me dikhta hai.
 
 ## Sentry (ready, DSN dalte hi on)
 
