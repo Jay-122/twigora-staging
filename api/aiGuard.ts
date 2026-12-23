@@ -20,7 +20,7 @@ export function aiLimits(env: Record<string, string | undefined> = process.env):
   return {
     perMinute: num(env.AI_RATE_LIMIT_PER_MINUTE, 10),
     perUserDaily: num(env.AI_DAILY_LIMIT_PER_USER, 50),
-    globalDaily: num(env.AI_GLOBAL_DAILY_LIMIT, 500),
+    globalDaily: num(env.AI_GLOBAL_DAILY_LIMIT, 90),
     dailyCostCapUsd: num(env.AI_DAILY_COST_CAP_USD, 5),
   };
 }
@@ -36,9 +36,9 @@ export type UsageSnapshot = {
 export function aiBlockReason(usage: UsageSnapshot, limits: AiLimits): string | null {
   if (usage.userLastMinute >= limits.perMinute) return "Too many questions too fast — wait a minute and try again.";
   if (usage.userToday >= limits.perUserDaily)
-    return "Aaj ke free questions khatm ho gaye. Kal phir try karo, ya Pro plan dekho.";
+    return "You have reached today's free question limit. Please try again tomorrow.";
   if (usage.globalToday >= limits.globalDaily || usage.globalCostTodayUsd >= limits.dailyCostCapUsd)
-    return "Twigora AI is busy right now — please try again in a while.";
+    return "Twigora has reached today's free limit. Please try again tomorrow.";
   return null;
 }
 
