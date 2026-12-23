@@ -8,7 +8,7 @@ import { useEffect } from "react";
 // TODO(contact): set the public contact email here once Jay confirms an
 // address that actually reaches him. Empty = no mailto is shown (never
 // publish an unverified support address or a personal Gmail).
-export const CONTACT_EMAIL = "";
+export const CONTACT_EMAIL = "twigaroox@gmail.com";
 export function Landing({
   onGoogle,
   onSignIn,
