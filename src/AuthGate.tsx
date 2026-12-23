@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import type { Session } from "@supabase/supabase-js";
 import { supabase, supabaseConfigured } from "./supabase";
 import bgImage from "./assets/background.webp";
+import { Landing } from "./Landing";
 import { RECOVERY_STORAGE_KEY, isPasswordRecoveryUrl, passwordRecoveryError } from "./lib/passwordRecovery";
 
 // Login gate: Twigora beta is per-user, so nobody enters without an account.
@@ -15,6 +16,9 @@ export function AuthGate({ children }: { children: (session: Session) => ReactNo
   const [password, setPassword] = useState("");
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
+  // Signed-out visitors see the landing page first; the login card opens
+  // from its CTA. A reset link (recovery) skips the landing entirely.
+  const [showAuth, setShowAuth] = useState(false);
   // A reset link creates a recovery session; it must land on the
   // set-new-password form, never straight inside the account. The flag is
   // kept in sessionStorage so a reload mid-reset cannot skip the form.
@@ -197,8 +201,15 @@ export function AuthGate({ children }: { children: (session: Session) => ReactNo
     }
   }
 
+  if (!showAuth) {
+    return <Landing onGoogle={google} onSignIn={() => setShowAuth(true)} busy={busy} msg={msg} />;
+  }
+
   return (
     <Shell>
+      <button className="ghost" onClick={() => setShowAuth(false)} style={{ justifySelf: "start", padding: 0 }}>
+        ← Back
+      </button>
       <h1>🌿 twigora</h1>
       <p>Sub-chat branches, projects your AI remembers, and roadmap learning.</p>
       <button className="google" disabled={busy} onClick={google}>
