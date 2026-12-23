@@ -1,5 +1,7 @@
 name: Import landing 23dec
-on: workflow_dispatch
+on:
+  push:
+    branches: [import-23dec-landing]
 permissions:
   contents: write
 jobs:
