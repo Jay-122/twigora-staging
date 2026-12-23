@@ -5,10 +5,10 @@
 // of the app UI with sample study content. System text stays English.
 import { useEffect } from "react";
 
-// TODO(contact): set the public contact email here once Jay confirms an
-// address that actually reaches him. Empty = no mailto is shown (never
-// publish an unverified support address or a personal Gmail).
-export const CONTACT_EMAIL = "twigaroox@gmail.com";
+import { CONTACT_EMAIL } from "./contact";
+import { FREE_BETA_LINE, FREE_QUESTIONS_PER_DAY } from "./beta";
+
+export { CONTACT_EMAIL };
 export function Landing({
   onGoogle,
   onSignIn,
@@ -28,7 +28,8 @@ export function Landing({
       <style>{LANDING_CSS}</style>
       <header className="tw-nav">
         <a className="tw-brand" href="/" aria-label="Twigora home">
-          <span aria-hidden="true">🌿</span> twigora<span className="tw-dot">.</span>
+          <span aria-hidden="true">🌿</span> twigora<span className="tw-dot">.</span>{" "}
+          <span className="tw-beta">Beta</span>
         </a>
         <nav aria-label="Landing">
           <a href="#features">Features</a>
@@ -44,7 +45,9 @@ export function Landing({
       <main>
         <section className="tw-hero">
           <div className="tw-hero-copy">
-            <p className="tw-eyebrow">Free AI study app for students</p>
+            <p className="tw-eyebrow">
+              Free AI study app for students <span className="tw-beta">Beta</span>
+            </p>
             <h1>Doubts branch. Your flow stays.</h1>
             <p className="tw-sub">
               Twigora is built for students and learners. Ask a question, branch a sub-chat for the one line you are
@@ -59,7 +62,7 @@ export function Landing({
                 {busy ? "Please wait…" : "Start free with Google"}
               </button>
               <button type="button" className="tw-secondary" onClick={onSignIn}>
-                Sign in
+                Continue with email
               </button>
             </div>
             {msg && (
@@ -67,7 +70,8 @@ export function Landing({
                 {msg}
               </p>
             )}
-            <p className="tw-note">Free plan: up to 50 questions a day. No card needed.</p>
+            <p className="tw-note">Continue with Google or email — email sign-up is available on the sign-in screen.</p>
+            <p className="tw-beta-line">{FREE_BETA_LINE} · Paid plans not live yet</p>
           </div>
           <figure className="tw-hero-img">
             <img
@@ -174,9 +178,17 @@ export function Landing({
             <details>
               <summary>Is Twigora free?</summary>
               <p>
-                Yes, you can start free with Google login. The free plan includes up to 50 questions a day per account.
-                Twigora also has a shared daily AI capacity; if it fills up, AI replies may pause until the next day —
-                your chats, projects and roadmaps stay saved.
+                Yes. {FREE_BETA_LINE}, and paid plans are not live yet. Continue with Google or email to start. The free
+                plan includes up to {FREE_QUESTIONS_PER_DAY} questions a day per account. Twigora also has a shared
+                daily AI capacity; if it fills up, AI replies may pause until the next day — your chats, projects and
+                roadmaps stay saved.
+              </p>
+            </details>
+            <details>
+              <summary>How do I sign in?</summary>
+              <p>
+                Continue with Google or email. The sign-in screen has both: Google sign-in, and email sign-up / sign-in
+                with a password.
               </p>
             </details>
             <details>
@@ -217,15 +229,11 @@ export function Landing({
         <section id="contact" className="tw-section tw-contact" aria-labelledby="contact-title">
           <h2 id="contact-title">Contact</h2>
           <p>Students, teachers or partners — questions, feedback or partnership ideas are welcome.</p>
-          {CONTACT_EMAIL ? (
-            <p>
-              <a className="tw-contact-mail" href={`mailto:${CONTACT_EMAIL}`}>
-                {CONTACT_EMAIL}
-              </a>
-            </p>
-          ) : (
-            <p className="tw-contact-soon">A public contact email is being set up and will appear here shortly.</p>
-          )}
+          <p>
+            <a className="tw-contact-mail" href={`mailto:${CONTACT_EMAIL}`}>
+              {CONTACT_EMAIL}
+            </a>
+          </p>
         </section>
       </main>
 
@@ -281,7 +289,8 @@ const LANDING_CSS = `
 .tw-section{max-width:1220px;margin:0 auto;padding:clamp(30px,4.5vw,58px) clamp(16px,4vw,44px);scroll-margin-top:84px}
 .tw-about p,.tw-contact p{color:#c9c6b8;line-height:1.65;font-size:16px;max-width:720px;margin:0 0 10px}
 .tw-contact-mail{font-weight:800;font-size:17px}
-.tw-contact-soon{color:#8a877d}
+.tw-beta{display:inline-block;vertical-align:middle;background:rgba(198,241,53,.14);border:1px solid rgba(198,241,53,.45);color:#d8f78a;border-radius:999px;padding:2px 9px;font-size:11px;font-weight:800;letter-spacing:.08em;text-transform:uppercase}
+.tw-beta-line{color:#d8f78a;font-weight:700;font-size:14.5px;margin:10px 0 0}
 .tw-section h2{margin:0 0 24px;font-size:clamp(27px,3.4vw,40px);letter-spacing:-.02em}
 .tw-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
 .tw-grid article{background:rgba(255,251,235,.045);border:1px solid rgba(255,244,214,.11);border-radius:20px;padding:22px}

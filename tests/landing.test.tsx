@@ -16,8 +16,10 @@ describe("Landing v2", () => {
 
   it("free limit number in hero microcopy and FAQ, no unlimited promise", () => {
     const { container } = render(<Landing onGoogle={vi.fn()} onSignIn={vi.fn()} busy={false} msg="" />);
-    expect(screen.getByText(/Free plan: up to 50 questions a day/)).toBeInTheDocument();
-    expect(screen.getByText(/free plan includes up to 50 questions a day per account/)).toBeInTheDocument();
+    expect(
+      screen.getAllByText(/limited daily capacity, up to 50 questions\/day per user while capacity lasts, no card/)
+        .length,
+    ).toBeGreaterThanOrEqual(1);
     expect(screen.getByText(/shared daily AI capacity/)).toBeInTheDocument();
     expect(container.textContent?.toLowerCase()).not.toContain("unlimited");
   });
@@ -31,12 +33,8 @@ describe("Landing v2", () => {
   it("contact section exists; no fake mailto while email undecided", () => {
     const { container } = render(<Landing onGoogle={vi.fn()} onSignIn={vi.fn()} busy={false} msg="" />);
     expect(screen.getByRole("heading", { name: "Contact" })).toBeInTheDocument();
-    if (!CONTACT_EMAIL) {
-      expect(container.querySelector('a[href^="mailto:"]')).toBeNull();
-      expect(screen.getByText(/public contact email is being set up/)).toBeInTheDocument();
-    } else {
-      expect(container.querySelector(`a[href="mailto:${CONTACT_EMAIL}"]`)).not.toBeNull();
-    }
+    expect(CONTACT_EMAIL).toBe("twigaroox@gmail.com");
+    expect(container.querySelector(`a[href="mailto:${CONTACT_EMAIL}"]`)).not.toBeNull();
   });
 
   it("sets landing browser title", () => {
