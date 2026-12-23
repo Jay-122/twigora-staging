@@ -7,7 +7,7 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { normalizeRoadmapGoal, roadmapLevel, wantsNewRoadmap } from "./roadmapIdentity.js";
 import { configuredAi, suppliedAiConfig, type AiConfig } from "./aiCredentials.js";
 import { defaultGoalTimeZone, goalPeriodDate, type GoalPeriod } from "../src/goalPeriods.js";
-import { aiBlockReason, aiLimits, aiLogLine, estimateCostUsd, estimateTokens } from "./aiGuard.js";
+import { aiBlockReason, aiBlockScope, aiLimits, aiLogLine, estimateCostUsd, estimateTokens, quotaHitLogEntry, quotaResetMessage } from "./aiGuard.js";
 
 export const config = { maxDuration: 60 };
 
@@ -134,7 +134,7 @@ async function callAiOnce(cfg: AiConfig, system: string, turns: { role: string; 
           messages: [{ role: "system", content: system }, ...turns],
         }),
       });
-      if (!res.ok) throw new Error(res.status === 429 ? "Twigora has reached today's free limit. Please try again tomorrow." : "Real AI did not reply — check the server AI key in Vercel env vars.");
+      if (!res.ok) throw new Error(res.status === 429 ? quotaResetMessage("global") : "Real AI did not reply — check the server AI key in Vercel env vars.");
       const data: any = await res.json();
       const c = data.choices?.[0]?.message?.content;
       return cleanAiText(typeof c === "string" ? c : "");
@@ -148,7 +148,7 @@ async function callAiOnce(cfg: AiConfig, system: string, turns: { role: string; 
         generationConfig: { maxOutputTokens: maxTokens, temperature: 0.7 },
       }),
     });
-    if (!res.ok) throw new Error(res.status === 429 ? "Twigora has reached today's free limit. Please try again tomorrow." : "Real AI did not reply — check the server AI key in Vercel env vars.");
+    if (!res.ok) throw new Error(res.status === 429 ? quotaResetMessage("global") : "Real AI did not reply — check the server AI key in Vercel env vars.");
     const data: any = await res.json();
     return cleanAiText((data.candidates?.[0]?.content?.parts ?? []).filter((p: any) => !p.thought).map((p: any) => p.text ?? "").join(""));
   } finally { clearTimeout(timer); }
@@ -173,23 +173,48 @@ async function checkAiGuard(ctx: Ctx): Promise<void> {
       if (error) throw error;
       return n ?? 0;
     };
+    // Only successful calls consume quota: quota_blocked_* overflow rows
+    // (and error rows) must not count, or logging a hit would extend it.
     const [userLastMinute, userToday, globalToday, costRows] = await Promise.all([
-      count((q) => q.eq("user_id", ctx.userId).gte("created_at", minuteAgo)),
-      count((q) => q.eq("user_id", ctx.userId).gte("created_at", dayStart)),
-      count((q) => q.gte("created_at", dayStart)),
-      ctx.db.from("ai_usage_log").select("est_cost_usd").gte("created_at", dayStart).limit(2000),
+      count((q) => q.eq("user_id", ctx.userId).eq("status", "ok").gte("created_at", minuteAgo)),
+      count((q) => q.eq("user_id", ctx.userId).eq("status", "ok").gte("created_at", dayStart)),
+      count((q) => q.eq("status", "ok").gte("created_at", dayStart)),
+      ctx.db.from("ai_usage_log").select("est_cost_usd").eq("status", "ok").gte("created_at", dayStart).limit(2000),
     ]);
     if (costRows.error) throw costRows.error;
     const globalCostTodayUsd = (costRows.data ?? []).reduce((sum: number, r: any) => sum + Number(r.est_cost_usd ?? 0), 0);
-    const reason = aiBlockReason({ userLastMinute, userToday, globalToday, globalCostTodayUsd }, limits);
-    if (reason) throw new Error(reason);
+    const usage = { userLastMinute, userToday, globalToday, globalCostTodayUsd };
+    const reason = aiBlockReason(usage, limits);
+    if (reason) {
+      const scope = aiBlockScope(usage, limits);
+      if (scope === "user" || scope === "global") await logQuotaHit(ctx, scope);
+      throw new Error(reason);
+    }
   } catch (e: any) {
-    if (e?.message && /wait a minute|free question limit|today's free limit/.test(e.message)) throw e;
+    if (e?.message && /wait a minute|free question limit|shared daily capacity/.test(e.message)) throw e;
     const { data } = await ctx.db.from("ai_settings").select("usage_date,usage_count").eq("user_id", ctx.userId).maybeSingle();
     const used = data?.usage_date === todayKey() ? data.usage_count : 0;
-    const reason = aiBlockReason({ userLastMinute: 0, userToday: used, globalToday: 0, globalCostTodayUsd: 0 }, limits);
-    if (reason) throw new Error(reason);
+    const usage = { userLastMinute: 0, userToday: used, globalToday: 0, globalCostTodayUsd: 0 };
+    const reason = aiBlockReason(usage, limits);
+    if (reason) {
+      if (aiBlockScope(usage, limits) === "user") await logQuotaHit(ctx, "user");
+      throw new Error(reason);
+    }
   }
+}
+// Overflow logging: structured server log + ai_usage_log row with
+// status quota_blocked_user/global (existing text column, no migration).
+// No chat text. A logging failure must never change the user's message.
+async function logQuotaHit(ctx: Ctx, scope: "user" | "global") {
+  const entry = quotaHitLogEntry({ scope, userId: ctx.userId, requestId: ctx.requestId, action: ctx.action });
+  console.log(aiLogLine(entry));
+  try {
+    await ctx.db.from("ai_usage_log").insert({
+      user_id: ctx.userId, request_id: entry.request_id, action: entry.action,
+      provider: "", model: "", status: entry.status, latency_ms: 0,
+      prompt_tokens_est: 0, completion_tokens_est: 0, est_cost_usd: 0,
+    });
+  } catch { /* pre-migration: structured log above still records the hit */ }
 }
 async function logAiUsage(ctx: Ctx, cfg: AiConfig, promptChars: number, completionChars: number, latencyMs: number, status: string) {
   const entry = {
@@ -224,8 +249,11 @@ async function callAi(ctx: Ctx, cfg: AiConfig, system: string, turns: { role: st
   });
   await logAiUsage(ctx, cfg, promptChars, text.length, Date.now() - startedAt, "ok");
   return text;
-  } catch (e) {
-    await logAiUsage(ctx, cfg, promptChars, 0, Date.now() - startedAt, "error");
+  } catch (e: any) {
+    // Provider 429 = shared capacity exhausted: log as a global quota hit.
+    const quotaHit = /shared daily capacity/.test(e?.message ?? "");
+    if (quotaHit) console.log(aiLogLine(quotaHitLogEntry({ scope: "global", userId: ctx.userId, requestId: ctx.requestId, action: ctx.action })));
+    await logAiUsage(ctx, cfg, promptChars, 0, Date.now() - startedAt, quotaHit ? "quota_blocked_global" : "error");
     throw e;
   }
 }
@@ -871,7 +899,7 @@ export default async function handler(req: any, res: any) {
     return res.status(200).json(result);
   } catch (e: any) {
     const message = e?.message ?? "Server error";
-    const status = /wait a minute|free question limit|today's free limit/.test(message) ? 429 : 500;
+    const status = /wait a minute|free question limit|shared daily capacity/.test(message) ? 429 : 500;
     console.error(aiLogLine({ requestId, status, latencyMs: Date.now() - startedAt, error: String(message).slice(0, 200) }));
     return res.status(status).json({ error: message, requestId });
   }

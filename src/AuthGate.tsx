@@ -7,6 +7,21 @@ import { RECOVERY_STORAGE_KEY, isPasswordRecoveryUrl, passwordRecoveryError } fr
 
 // Login gate: Twigora beta is per-user, so nobody enters without an account.
 // System labels stay English; user-created names are never translated.
+// Synchronous hint from Supabase's stored session so a cold load paints
+// the right first screen: no stored session -> landing immediately (no
+// Loading flash); stored session -> brief loading, never a landing flash.
+export function hasStoredSupabaseSession(storage: Pick<Storage, "length" | "key" | "getItem">): boolean {
+  try {
+    for (let i = 0; i < storage.length; i++) {
+      const k = storage.key(i);
+      if (k && k.startsWith("sb-") && k.endsWith("-auth-token") && storage.getItem(k)) return true;
+    }
+  } catch {
+    return false;
+  }
+  return false;
+}
+
 export function AuthGate({ children }: { children: (session: Session) => ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
   const [ready, setReady] = useState(!supabaseConfigured);
@@ -68,12 +83,18 @@ export function AuthGate({ children }: { children: (session: Session) => ReactNo
       </Shell>
     );
   }
-  if (!ready)
+  if (!ready) {
+    // Cold load: signed-out visitors get the landing page immediately;
+    // only a stored session (or recovery / auth click) waits on Loading.
+    if (!recovery && !showAuth && !hasStoredSupabaseSession(window.localStorage)) {
+      return <Landing onGoogle={google} onSignIn={() => setShowAuth(true)} busy={busy} msg={msg} />;
+    }
     return (
       <Shell>
         <p>Loading…</p>
       </Shell>
     );
+  }
   if (recovery) {
     return (
       <Shell>

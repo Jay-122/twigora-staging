@@ -13,6 +13,8 @@ import moneyPlant from "./assets/money-plant.jpg";
 import bgImage from "./assets/background.webp";
 import { classifyReplyLine, isGreeting, roadmapIntent } from "./textUtils";
 import { renderMathHtml, splitMath } from "./lib/latex";
+import { CONTACT_EMAIL } from "./contact";
+import { FREE_BETA_LINE, FREE_QUESTIONS_PER_DAY } from "./beta";
 import { scrollDecision } from "./lib/scrollDecision";
 import "katex/dist/katex.min.css";
 import { editableGoalPeriod, goalDate, goalPeriodBounds, goalRangeLabels, localGoalTimeZone, selectGoals, type GoalRange } from "./goalPeriods";
@@ -4283,7 +4285,7 @@ Problem: `;
           <a href="/terms" className="rounded-full border border-[var(--border)] px-4 py-2 text-sm font-bold text-[var(--dim)] hover:text-white">Terms</a>
           <a href="/refund" className="rounded-full border border-[var(--border)] px-4 py-2 text-sm font-bold text-[var(--dim)] hover:text-white">Refunds</a>
         </div>
-        <p className="mt-5 text-sm leading-relaxed text-[var(--dim)]">A public support contact will be added before paid plans launch. Until then, use this page and Settings for account and data controls.</p>
+        <p className="mt-5 text-sm leading-relaxed text-[var(--dim)]">Still stuck? Email <a className="font-bold text-[var(--accent-soft)]" href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>. Settings has account and data controls.</p>
       </div>
     </div>
   );
@@ -4604,14 +4606,14 @@ function RoadmapView({ data, roadmapId, refreshing, invalidate, onErr, onNotice,
 function PricingView() {
   const [yearly, setYearly] = useState(false);
   const [checkout, setCheckout] = useState(false);
-  const free = [L("3 projects","3 projects","3 प्रोजेक्ट"), L("10 files per project","10 files per project","प्रति प्रोजेक्ट 10 फ़ाइलें"), L("20 sub-chats a day","Roz 20 sub-chats","रोज़ 20 सब-चैट"), L("Basic AI answers","Basic AI jawab","बुनियादी AI जवाब")];
-  const pro = [L("Unlimited questions*","Unlimited sawal*","असीमित सवाल*"), L("Unlimited projects","Unlimited projects","असीमित प्रोजेक्ट"), L("Unlimited files","Unlimited files","असीमित फ़ाइलें"), L("Unlimited sub-chats","Unlimited sub-chats","असीमित सब-चैट"), L("Roadmap lessons + exercises","Roadmap lessons + exercises","रोडमैप पाठ + अभ्यास"), L("Answers in your language","Tumhari bhasha me jawab","आपकी भाषा में जवाब")];
+  const free = [L(`${FREE_QUESTIONS_PER_DAY} questions a day`,`Roz ${FREE_QUESTIONS_PER_DAY} sawal`,`रोज़ ${FREE_QUESTIONS_PER_DAY} सवाल`), L("Sub-chat branches","Sub-chat branches","सब-चैट ब्रांच"), L("Roadmap lessons + exercises","Roadmap lessons + exercises","रोडमैप पाठ + अभ्यास"), L("Projects with your files","Projects with your files","आपकी फ़ाइलों के साथ प्रोजेक्ट"), L("Answers in your language","Tumhari bhasha me jawab","आपकी भाषा में जवाब")];
+  const pro = [L("Higher daily question limit","Zyada daily sawal limit","अधिक दैनिक सवाल सीमा"), L("Everything in Free","Free wala sab kuch","Free की सब सुविधाएँ"), L("Details confirmed at launch","Details launch par confirm hongi","विवरण लॉन्च पर तय होंगे")];
   return (
     <div className="min-w-0 flex-1 overflow-y-auto scroll-slim px-4 pb-10 pt-6 sm:px-8">
       <div className="mx-auto w-full min-w-0 max-w-3xl">
         <h1 className="text-3xl font-extrabold leading-tight tracking-tight text-white sm:text-4xl">{L("Simple pricing, ","Simple pricing, ","सरल मूल्य, ")}<span className="text-[var(--accent)]">{L("student-friendly","student-friendly","छात्रों के लिए")}</span></h1>
         <p className="mt-3 text-[15px] text-[var(--dim)]">
-          <span className="font-semibold text-amber-300">{L("Plans preview — paid plans coming soon.","Plan preview — paid plan jald aa raha hai.","डेमो मूल्य — भुगतान अभी लाइव नहीं है।")}</span>{" "}
+          <span className="font-semibold text-amber-300">{`${FREE_BETA_LINE} · Paid plans not live yet`}</span>{" "}
           {L("This is only a plan preview; no money will be charged.","Ye sirf plan ka preview hai, koi paisa nahi katega.","यह सिर्फ़ प्लान का पूर्वावलोकन है, कोई पैसा नहीं कटेगा।")}
         </p>
 
@@ -4628,7 +4630,7 @@ function PricingView() {
           <div className="card-hover min-w-0 rounded-3xl border border-[var(--border)] bg-[var(--surface)] p-6">
             <h2 className="text-lg font-bold text-white">{L("Free","Free","मुफ़्त")}</h2>
             <p className="mt-2 text-4xl font-extrabold text-white">₹0</p>
-            <p className="mt-1 text-sm text-[var(--dim)]">{L("free forever","hamesha free","हमेशा मुफ़्त")}</p>
+            <p className="mt-1 text-sm text-[var(--dim)]">{L("free during beta","beta me free","बीटा में मुफ़्त")}</p>
             <ul className="mt-5 space-y-2.5 text-[15px] text-zinc-200">
               {free.map((f) => <li key={f} className="flex gap-2"><Check size={17} className="mt-0.5 shrink-0 text-[var(--accent)]" />{f}</li>)}
             </ul>
