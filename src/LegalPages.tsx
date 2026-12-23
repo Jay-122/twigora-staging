@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import bgImage from "./assets/background.webp";
 
 // Public policy pages. These render before AuthGate in main.tsx, so anyone
@@ -174,6 +175,9 @@ const PAGES: Record<LegalPage, { title: string; intro: string; sections: [string
 
 export function LegalPageView({ page }: { page: LegalPage }) {
   const doc = PAGES[page];
+  useEffect(() => {
+    document.title = `${doc.title} — Twigora`;
+  }, [doc.title]);
   return (
     <div
       style={{

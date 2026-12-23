@@ -1,8 +1,14 @@
 // Public landing page for signed-out visitors. In 10 seconds it must say:
 // what Twigora is, who it is for (students/learners), and that it is free.
 // Honest copy only: no fake numbers, testimonials, pricing or
-// "better than ChatGPT" claims. Promo visuals are illustrations of the
-// features, not screenshots. System text stays English.
+// "better than ChatGPT" claims. Hero/roadmap visuals are real screenshots
+// of the app UI with sample study content. System text stays English.
+import { useEffect } from "react";
+
+// TODO(contact): set the public contact email here once Jay confirms an
+// address that actually reaches him. Empty = no mailto is shown (never
+// publish an unverified support address or a personal Gmail).
+export const CONTACT_EMAIL = "";
 export function Landing({
   onGoogle,
   onSignIn,
@@ -14,6 +20,9 @@ export function Landing({
   busy: boolean;
   msg: string;
 }) {
+  useEffect(() => {
+    document.title = "Twigora — Free AI study app for students";
+  }, []);
   return (
     <div className="tw-landing">
       <style>{LANDING_CSS}</style>
@@ -25,6 +34,7 @@ export function Landing({
           <a href="#features">Features</a>
           <a href="#how">How it works</a>
           <a href="#faq">FAQ</a>
+          <a href="#contact">Contact</a>
           <button type="button" className="tw-nav-signin" onClick={onSignIn}>
             Sign in
           </button>
@@ -57,16 +67,18 @@ export function Landing({
                 {msg}
               </p>
             )}
-            <p className="tw-note">Free to start. No card needed.</p>
+            <p className="tw-note">Free plan: up to 50 questions a day. No card needed.</p>
           </div>
           <figure className="tw-hero-img">
             <img
-              src="/landing/sub-chat.webp"
-              alt="Illustration of a Twigora answer branching into a sub-chat for one doubt"
-              width={2048}
-              height={1152}
+              src="/landing/app-sub-chat.webp"
+              alt="Screenshot of the Twigora app: a Biology chat on the left and a sub-chat branch open on the right for one doubt"
+              width={1600}
+              height={1000}
               fetchPriority="high"
+              decoding="async"
             />
+            <figcaption>The real Twigora app — main chat on the left, doubt branch on the right.</figcaption>
           </figure>
         </section>
 
@@ -119,12 +131,14 @@ export function Landing({
           </div>
           <figure className="tw-wide-img">
             <img
-              src="/landing/roadmap.webp"
-              alt="Illustration of Twigora Roadmap mode turning a topic into chapters"
-              width={2048}
-              height={1152}
+              src="/landing/app-roadmap.webp"
+              alt="Screenshot of Twigora Roadmap mode: Python Basics chapter 1 with subtopics 1.1 and 1.1.1"
+              width={1600}
+              height={620}
               loading="lazy"
+              decoding="async"
             />
+            <figcaption>Roadmap mode in the real app — chapters and subtopics like folders.</figcaption>
           </figure>
         </section>
 
@@ -160,8 +174,9 @@ export function Landing({
             <details>
               <summary>Is Twigora free?</summary>
               <p>
-                Yes, you can start free with Google login. There is a daily free question limit so the service stays up
-                for everyone.
+                Yes, you can start free with Google login. The free plan includes up to 50 questions a day per account.
+                Twigora also has a shared daily AI capacity; if it fills up, AI replies may pause until the next day —
+                your chats, projects and roadmaps stay saved.
               </p>
             </details>
             <details>
@@ -191,6 +206,27 @@ export function Landing({
             </details>
           </div>
         </section>
+
+        <section id="about" className="tw-section tw-about" aria-labelledby="about-title">
+          <h2 id="about-title">About Twigora</h2>
+          <p>
+            Built by Jay, a developer in Bengaluru, after his own study chats kept getting derailed by small doubts.
+          </p>
+        </section>
+
+        <section id="contact" className="tw-section tw-contact" aria-labelledby="contact-title">
+          <h2 id="contact-title">Contact</h2>
+          <p>Students, teachers or partners — questions, feedback or partnership ideas are welcome.</p>
+          {CONTACT_EMAIL ? (
+            <p>
+              <a className="tw-contact-mail" href={`mailto:${CONTACT_EMAIL}`}>
+                {CONTACT_EMAIL}
+              </a>
+            </p>
+          ) : (
+            <p className="tw-contact-soon">A public contact email is being set up and will appear here shortly.</p>
+          )}
+        </section>
       </main>
 
       <footer className="tw-footer">
@@ -202,6 +238,7 @@ export function Landing({
           <a href="/terms">Terms</a>
           <a href="/refund">Refunds</a>
           <a href="/help">Help</a>
+          <a href="#contact">Contact</a>
         </nav>
       </footer>
     </div>
@@ -218,7 +255,10 @@ const LANDING_CSS = `
 .tw-nav nav a{color:#d6d3c4;text-decoration:none;font-weight:600}
 .tw-nav nav a:hover{color:#fff}
 .tw-nav-signin{background:#c6f135;color:#141a05;border:0;border-radius:999px;padding:9px 18px;font:inherit;font-weight:800;cursor:pointer}
-.tw-hero{display:grid;grid-template-columns:1.05fr 1fr;gap:clamp(24px,4vw,56px);align-items:center;max-width:1220px;margin:0 auto;padding:clamp(36px,6vw,76px) clamp(16px,4vw,44px) clamp(28px,4vw,52px)}
+.tw-hero{max-width:1220px;margin:0 auto;padding:clamp(36px,6vw,72px) clamp(16px,4vw,44px) clamp(28px,4vw,52px)}
+.tw-hero-copy{max-width:820px;margin:0 auto;text-align:center}
+.tw-hero .tw-sub{margin-left:auto;margin-right:auto}
+.tw-hero .tw-cta{justify-content:center}
 .tw-eyebrow{margin:0 0 14px;color:#d8f78a;font-weight:800;font-size:13px;letter-spacing:.14em;text-transform:uppercase}
 .tw-hero h1{margin:0;font-size:clamp(38px,5.4vw,64px);line-height:1.04;letter-spacing:-.03em}
 .tw-sub{margin:20px 0 0;color:#c9c6b8;font-size:clamp(16px,1.6vw,18.5px);line-height:1.65;max-width:34em}
@@ -232,9 +272,16 @@ const LANDING_CSS = `
 .tw-secondary:hover{border-color:#c6f135;color:#d8f78a}
 .tw-msg{color:#fca5a5;margin:14px 0 0}
 .tw-note{color:#8a877d;font-size:13.5px;margin:14px 0 0}
-.tw-hero-img,.tw-wide-img{margin:0}
-.tw-hero-img img,.tw-wide-img img{display:block;width:100%;height:auto;border-radius:24px;border:1px solid rgba(198,241,53,.28);box-shadow:0 24px 70px rgba(0,0,0,.55)}
-.tw-section{max-width:1220px;margin:0 auto;padding:clamp(30px,4.5vw,58px) clamp(16px,4vw,44px)}
+.tw-hero-img{margin:clamp(28px,4vw,44px) auto 0;max-width:1120px}
+.tw-wide-img{margin:0}
+.tw-hero-img figcaption,.tw-wide-img figcaption{color:#8a877d;font-size:13.5px;text-align:center;margin-top:12px}
+.tw-hero-img img,.tw-wide-img img{display:block;width:100%;height:auto;border-radius:24px;border:1px solid rgba(198,241,53,.28);box-shadow:0 24px 70px rgba(0,0,0,.55);background:linear-gradient(120deg,#1d1c14,#26251a 45%,#171610)}
+.tw-hero-img img{aspect-ratio:1600/1000}
+.tw-wide-img img{aspect-ratio:1600/620}
+.tw-section{max-width:1220px;margin:0 auto;padding:clamp(30px,4.5vw,58px) clamp(16px,4vw,44px);scroll-margin-top:84px}
+.tw-about p,.tw-contact p{color:#c9c6b8;line-height:1.65;font-size:16px;max-width:720px;margin:0 0 10px}
+.tw-contact-mail{font-weight:800;font-size:17px}
+.tw-contact-soon{color:#8a877d}
 .tw-section h2{margin:0 0 24px;font-size:clamp(27px,3.4vw,40px);letter-spacing:-.02em}
 .tw-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
 .tw-grid article{background:rgba(255,251,235,.045);border:1px solid rgba(255,244,214,.11);border-radius:20px;padding:22px}
@@ -253,6 +300,6 @@ const LANDING_CSS = `
 .tw-footer nav{display:flex;gap:20px}
 .tw-footer a{color:#aba698;text-decoration:none}
 .tw-footer a:hover{color:#d8f78a}
-@media (max-width:900px){.tw-hero{grid-template-columns:1fr}.tw-grid,.tw-steps{grid-template-columns:1fr 1fr}}
+@media (max-width:900px){.tw-grid,.tw-steps{grid-template-columns:1fr 1fr}}
 @media (max-width:560px){.tw-grid,.tw-steps{grid-template-columns:1fr}.tw-nav nav a{display:none}.tw-cta button{flex:1;justify-content:center}}
 `;

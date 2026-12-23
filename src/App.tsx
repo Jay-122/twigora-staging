@@ -1042,6 +1042,10 @@ export function App() {
   UI_LANG = "english";
   const t: Strings = STRINGS.english;
 
+  useEffect(() => {
+    document.title = "Twigora — Study app";
+  }, []);
+
   const firstTheme = useRef(true);
   useEffect(() => {
     if (!firstTheme.current) {

@@ -31,6 +31,11 @@ export function AuthGate({ children }: { children: (session: Session) => ReactNo
   const [confirmPassword, setConfirmPassword] = useState("");
 
   useEffect(() => {
+    if (recovery) document.title = "Set a new password — Twigora";
+    else if (!session && showAuth) document.title = "Sign in — Twigora";
+  }, [recovery, session, showAuth]);
+
+  useEffect(() => {
     if (!supabase) return;
     supabase.auth.getSession().then(({ data }) => {
       setSession(data.session);

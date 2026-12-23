@@ -18,6 +18,25 @@
       rel="icon"
       href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%8C%BF%3C/text%3E%3C/svg%3E"
     />
+    <meta property="og:title" content="Twigora — Free AI study app for students" />
+    <meta
+      property="og:description"
+      content="Doubts branch into sub-chats, topics become chapter-wise roadmaps, replies in Hinglish, English or Hindi."
+    />
+    <meta property="og:image" content="https://twigora.vercel.app/landing/app-sub-chat.webp" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <script>
+      // Preload the hero screenshot only on the landing page so it never
+      // appears as a blank dark box; other pages skip the download.
+      if (location.pathname === "/") {
+        var l = document.createElement("link");
+        l.rel = "preload";
+        l.as = "image";
+        l.href = "/landing/app-sub-chat.webp";
+        l.fetchPriority = "high";
+        document.head.appendChild(l);
+      }
+    </script>
     <title>Twigora — Free AI study app for students</title>
   </head>
   <body>
