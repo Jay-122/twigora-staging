@@ -1,0 +1,33 @@
+name: unpack-import
+on:
+  push:
+    branches: [import-23dec-landing-v2]
+permissions:
+  contents: write
+jobs:
+  unpack:
+    runs-on: ubuntu-latest
+    if: github.actor == 'Jay-122'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: import-23dec-landing-v2
+      - name: Unpack package over repo tree
+        run: |
+          set -eux
+          test -f twigora-deploy-23dec-landing-v2.zip
+          mkdir -p /tmp/unpack
+          unzip -o -q twigora-deploy-23dec-landing-v2.zip -d /tmp/unpack
+          ls -la /tmp/unpack
+          rsync -a --exclude='.git/' --exclude='.github/' --exclude='e2e/' --exclude='.prettierignore' /tmp/unpack/ ./
+          rm -f twigora-deploy-23dec-landing-v2.zip .github/workflows/unpack-import.yml public/landing/sub-chat.webp public/landing/roadmap.webp
+          git fetch --depth=1 origin main
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git diff --cached --name-status origin/main | sort -k2 > /tmp/changed.txt
+          cat /tmp/changed.txt
+          printf 'M\tindex.html\nA\tpublic/landing/app-roadmap.webp\nA\tpublic/landing/app-sub-chat.webp\nD\tpublic/landing/roadmap.webp\nD\tpublic/landing/sub-chat.webp\nM\tsrc/App.tsx\nM\tsrc/AuthGate.tsx\nM\tsrc/Landing.tsx\nM\tsrc/LegalPages.tsx\nA\ttests/landing.test.tsx\n' | sort -k2 > /tmp/expected.txt
+          diff -u /tmp/expected.txt /tmp/changed.txt
+          git commit -m "Unpack landing v2 (23 Dec import)"
+          git push origin HEAD:import-23dec-landing-v2
