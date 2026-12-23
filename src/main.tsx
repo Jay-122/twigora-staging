@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { StrictMode, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { App, DisplayNameContext, QuizAccountContext } from "./App";
+import { AccountEmailContext, App, DisplayNameContext, QuizAccountContext } from "./App";
 import { AuthGate } from "./AuthGate";
 import { LegalPageView, legalPageFromPath } from "./LegalPages";
 import { ErrorBoundary } from "./components/ErrorBoundary";
@@ -11,13 +11,23 @@ import "./theme.css";
 initObservability();
 
 // Keep private cached responses inside the current authenticated account.
-function AccountWorkspace({ accountId, displayName }: { accountId: string; displayName: string }) {
+function AccountWorkspace({
+  accountId,
+  displayName,
+  email,
+}: {
+  accountId: string;
+  displayName: string;
+  email: string;
+}) {
   const [queryClient] = useState(() => new QueryClient());
   return (
     <QueryClientProvider client={queryClient}>
       <QuizAccountContext.Provider value={accountId}>
         <DisplayNameContext.Provider value={displayName}>
-          <App />
+          <AccountEmailContext.Provider value={email}>
+            <App />
+          </AccountEmailContext.Provider>
         </DisplayNameContext.Provider>
       </QuizAccountContext.Provider>
     </QueryClientProvider>
@@ -39,7 +49,14 @@ createRoot(document.getElementById("root")!).render(
             const displayName =
               String(meta.display_name || meta.full_name || meta.name || "").trim() ||
               (session.user.email ? session.user.email.split("@")[0] : "");
-            return <AccountWorkspace key={session.user.id} accountId={session.user.id} displayName={displayName} />;
+            return (
+              <AccountWorkspace
+                key={session.user.id}
+                accountId={session.user.id}
+                displayName={displayName}
+                email={session.user.email ?? ""}
+              />
+            );
           }}
         </AuthGate>
       )}

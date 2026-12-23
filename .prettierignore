@@ -7,6 +7,3 @@ package-lock.json
 src/App.tsx
 api/actions.ts
 qa
-# The workflow file the prettier-format job itself commits back; keeping
-# it out stops that job from reformatting (and re-triggering on) itself.
-.github/workflows/prettier-format.yml

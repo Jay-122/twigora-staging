@@ -12,6 +12,9 @@ import { supabase } from "./supabase";
 import moneyPlant from "./assets/money-plant.jpg";
 import bgImage from "./assets/background.webp";
 import { classifyReplyLine, isGreeting, roadmapIntent } from "./textUtils";
+import { renderMathHtml, splitMath } from "./lib/latex";
+import { scrollDecision } from "./lib/scrollDecision";
+import "katex/dist/katex.min.css";
 import { editableGoalPeriod, goalDate, goalPeriodBounds, goalRangeLabels, localGoalTimeZone, selectGoals, type GoalRange } from "./goalPeriods";
 
 
@@ -167,16 +170,30 @@ function cleanMarkup(text: string): string {
   return out;
 }
 
+// Inline formatting + LaTeX: $H_2O$, \\(\\pi r^2\\) etc. typeset with KaTeX
+// instead of showing raw code in science answers.
 function Bold({ text }: { text: string }) {
   const clean = cleanMarkup(text);
   return (
     <>
-      {clean.split(/(\*\*[^*]+\*\*|`[^`]+`)/g).map((p, j) =>
-        p.startsWith("**") && p.endsWith("**")
-          ? <strong key={j} className="font-semibold text-white">{p.slice(2, -2)}</strong>
-          : p.startsWith("`") && p.endsWith("`") && p.length > 2
-            ? <code key={j} className="rounded-md bg-[var(--surface2)] px-1.5 py-0.5 font-mono text-[13px] text-[var(--accent-soft)]">{p.slice(1, -1)}</code>
-            : <span key={j}>{p}</span>,
+      {splitMath(clean).map((seg, i) =>
+        seg.type === "math" ? (
+          <span
+            key={i}
+            className={seg.display ? "block overflow-x-auto py-1" : "inline-block max-w-full overflow-x-auto align-middle"}
+            dangerouslySetInnerHTML={{ __html: renderMathHtml(seg.value, seg.display) }}
+          />
+        ) : (
+          <span key={i}>
+            {seg.value.split(/(\*\*[^*]+\*\*|`[^`]+`)/g).map((part, j) =>
+              part.startsWith("**") && part.endsWith("**")
+                ? <strong key={j} className="font-semibold text-white">{part.slice(2, -2)}</strong>
+                : part.startsWith("`") && part.endsWith("`") && part.length > 2
+                  ? <code key={j} className="rounded-md bg-[var(--surface2)] px-1.5 py-0.5 font-mono text-[13px] text-[var(--accent-soft)]">{part.slice(1, -1)}</code>
+                  : <span key={j}>{part}</span>,
+            )}
+          </span>
+        ),
       )}
     </>
   );
@@ -336,6 +353,7 @@ type QuizData = { topic: string; demo?: boolean; questions: { q: string; options
 type QuizProgress = { idx: number; picks: number[]; done: boolean };
 export const QuizAccountContext = createContext<string | null>(null);
 export const DisplayNameContext = createContext<string>("");
+export const AccountEmailContext = createContext<string>("");
 function useFirstName() { const n = useContext(DisplayNameContext).trim(); return n ? n.split(/\s+/)[0] : "there"; }
 const emptyQuizProgress = (): QuizProgress => ({ idx: 0, picks: [], done: false });
 
@@ -436,7 +454,7 @@ function QuizCard({ quiz, messageId }: { quiz: QuizData; messageId: number }) {
         </div>
       ) : (
         <div className="px-5 py-5">
-          <p className="text-[16px] font-semibold leading-relaxed text-white">{q.q}</p>
+          <p className="text-[16px] font-semibold leading-relaxed text-white"><Bold text={q.q} /></p>
           <div className="mt-4 space-y-2.5">
             {q.options.map((opt, i) => {
               const isAnswer = i === q.answer;
@@ -459,7 +477,7 @@ function QuizCard({ quiz, messageId }: { quiz: QuizData; messageId: number }) {
                   }`}>
                     {revealed && isAnswer ? <Check size={15} /> : revealed && isPicked ? "✕" : "ABCD"[i]}
                   </span>
-                  <span className="min-w-0 flex-1">{opt}</span>
+                  <span className="min-w-0 flex-1"><Bold text={opt} /></span>
                 </button>
               );
             })}
@@ -469,7 +487,7 @@ function QuizCard({ quiz, messageId }: { quiz: QuizData; messageId: number }) {
               <p className={`text-[15px] font-bold ${picked === q.answer ? "text-[var(--accent-soft)]" : "text-red-300"}`}>
                 {picked === q.answer ? "Correct!" : `Not quite — answer is ${"ABCD"[q.answer]}.`}
               </p>
-              {q.why && <p className="mt-1 text-sm leading-relaxed text-[var(--dim)]">{q.why}</p>}
+              {q.why && <p className="mt-1 text-sm leading-relaxed text-[var(--dim)]"><Bold text={q.why} /></p>}
               <button ref={nextButton} type="button" onClick={next}
                 className="mt-4 w-full rounded-full bg-[var(--accent)] px-5 py-3 text-[15px] font-extrabold text-[#141a05] hover:brightness-110">
                 {idx + 1 >= total ? "See result" : "Next question"}
@@ -807,12 +825,19 @@ function ProgressRing({ done, total, size = 44 }: { done: number; total: number;
   );
 }
 
-// Scroll container with smart autoscroll: follows new messages only when the
-// reader is already near the bottom; otherwise offers a pill to jump down.
-function ScrollArea({ count, busy, children }: { count: number; busy?: boolean; children: ReactNode }) {
+// Scroll container with smart autoscroll. Main chat opens at the bottom;
+// a branch/lesson opens at the TOP so generated content is read from its
+// beginning, and stays pinned to top until the reader scrolls. After that,
+// new replies are followed only when already near the bottom; otherwise a
+// pill offers the jump and reading position is never yanked.
+function ScrollArea({ count, busy, initial = "bottom", resetKey, children }: {
+  count: number; busy?: boolean; initial?: "top" | "bottom";
+  resetKey?: string | number; children: ReactNode;
+}) {
   const ref = useRef<HTMLDivElement>(null);
   const nearBottom = useRef(true);
-  const firstRender = useRef(true);
+  const userScrolled = useRef(false);
+  const lastResetKey = useRef<string | number | undefined>(undefined);
   const [showPill, setShowPill] = useState(false);
   const toBottom = (smooth: boolean) => {
     const el = ref.current;
@@ -821,24 +846,37 @@ function ScrollArea({ count, busy, children }: { count: number; busy?: boolean; 
     setShowPill(false);
   };
   useEffect(() => {
-    if (firstRender.current) { firstRender.current = false; toBottom(false); return; }
-    if (nearBottom.current) toBottom(true);
-    else if (count > 0) setShowPill(true);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [count, busy]);
+    const fresh = lastResetKey.current !== resetKey;
+    if (fresh) {
+      lastResetKey.current = resetKey;
+      userScrolled.current = false;
+      nearBottom.current = initial === "bottom";
+    }
+    const action = scrollDecision({
+      initial, fresh, userScrolled: userScrolled.current,
+      nearBottom: nearBottom.current, count,
+    });
+    if (action === "top") {
+      ref.current?.scrollTo({ top: 0, behavior: "auto" });
+      setShowPill(false);
+    } else if (action === "bottom-auto") toBottom(false);
+    else if (action === "bottom-smooth") toBottom(true);
+    else if (action === "pill") setShowPill(true);
+  }, [count, busy, resetKey, initial]);
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
       <div ref={ref} className="flex-1 overflow-y-auto scroll-slim"
         onScroll={() => {
           const el = ref.current;
           if (!el) return;
+          if (el.scrollTop > 4) userScrolled.current = true;
           nearBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 140;
           if (nearBottom.current) setShowPill(false);
         }}>
         {children}
       </div>
       {showPill && (
-        <button type="button" onClick={() => toBottom(true)} aria-label={L("Jump to latest reply","Neeche latest jawab par jao","नवीनतम जवाब पर जाएँ")}
+        <button type="button" onClick={() => { userScrolled.current = true; toBottom(true); }} aria-label={L("Jump to latest reply","Neeche latest jawab par jao","नवीनतम जवाब पर जाएँ")}
           className="pill-in absolute bottom-4 left-1/2 z-10 flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-[var(--accent)]/60 bg-[#232b10] px-4 py-2 text-[13px] font-bold text-[var(--accent-soft)] shadow-[var(--shadow-lift)]">
           <ArrowDown size={15} strokeWidth={2.6} /> {L("New reply below","Naya jawab neeche hai","नया जवाब नीचे है")}
         </button>
@@ -970,8 +1008,12 @@ export function App() {
   });
   const [moreOpen, setMoreOpen] = useState(false);
   const [accountMenu, setAccountMenu] = useState(false);
-  const [accountEmail, setAccountEmail] = useState("");
-  useEffect(() => { supabase?.auth.getUser().then(({ data: u }) => setAccountEmail(u.user?.email ?? "")); }, []);
+  const sessionEmail = useContext(AccountEmailContext);
+  const [accountEmail, setAccountEmail] = useState(sessionEmail);
+  useEffect(() => {
+    if (sessionEmail) { setAccountEmail(sessionEmail); return; }
+    supabase?.auth.getSession().then(({ data }) => setAccountEmail(data.session?.user.email ?? ""));
+  }, [sessionEmail]);
   const createAbort = useRef<AbortController | null>(null);
   const qc = useQueryClient();
   const [view, setView] = useState<View>(() => typeof window !== "undefined" ? hashToView(window.location.hash) : { type: "home" });
@@ -1084,6 +1126,15 @@ export function App() {
   const [sidebarDelete, setSidebarDelete] = useState<{ kind: "project" | "roadmap"; id: number; name: string } | null>(null);
   const [sidebarMenu, setSidebarMenu] = useState<{ kind: "project" | "roadmap"; id: number; name: string } | null>(null);
   const [chatMenuId, setChatMenuId] = useState<number | null>(null);
+  const [menuAnchor, setMenuAnchor] = useState<{ top: number; left: number } | null>(null);
+  const anchorMenu = (e: { currentTarget: HTMLElement }) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    const menuH = 190;
+    setMenuAnchor({
+      top: r.bottom + menuH > window.innerHeight ? Math.max(8, r.top - menuH) : r.bottom + 4,
+      left: Math.max(8, Math.min(r.right - 208, window.innerWidth - 216)),
+    });
+  };
   const deleteSidebarItem = useMutation({
     mutationFn: (item: { kind: "project" | "roadmap"; id: number }) =>
       item.kind === "project" ? api.deleteProject({ projectId: item.id }) : api.deleteRoadmap({ roadmapId: item.id }),
@@ -1305,13 +1356,14 @@ export function App() {
     return (
       <div className="relative shrink-0" data-sidebar-menu>
         <button type="button" aria-label={`${item.name} options`} title="Options" aria-haspopup="menu" aria-expanded={open}
-          onClick={() => setSidebarMenu(open ? null : item)}
+          onClick={(e) => { anchorMenu(e); setSidebarMenu(open ? null : item); }}
           className="flex h-8 w-8 items-center justify-center rounded-lg text-[var(--dim)] hover:bg-[var(--surface2)] hover:text-white">
           <MoreHorizontal size={16} />
         </button>
         {open && (
           <div role="menu" aria-label={`${item.name} options menu`}
-            className="sheet-up absolute right-0 top-9 z-50 w-52 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-1.5 shadow-[var(--shadow-lift)]">
+            style={menuAnchor ? { top: menuAnchor.top, left: menuAnchor.left } : undefined}
+            className="sheet-up fixed z-[70] w-52 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-1.5 shadow-[var(--shadow-lift)]">
             <button type="button" role="menuitem" onClick={() => { setSidebarMenu(null); onOpen(); }}
               className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-sm font-medium text-zinc-100 hover:bg-[var(--surface2)]">
               Open {item.kind}
@@ -1340,10 +1392,10 @@ export function App() {
         <span className="shrink-0 text-[11.5px] text-[var(--dim)]">{relDay(c.updatedAt)}</span>
       </button>
       <button type="button" aria-label={`${displayTitle(c.title)} options`} aria-haspopup="menu" aria-expanded={chatMenuId === c.id}
-        onClick={() => setChatMenuId(chatMenuId === c.id ? null : c.id)}
+        onClick={(e) => { anchorMenu(e); setChatMenuId(chatMenuId === c.id ? null : c.id); }}
         className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[var(--dim)] hover:bg-[var(--surface2)] hover:text-white"><MoreHorizontal size={15} /></button>
       {chatMenuId === c.id && (
-        <div role="menu" aria-label="Chat options" className="sheet-up absolute right-0 top-9 z-50 w-52 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-1.5 shadow-[var(--shadow-lift)]">
+        <div role="menu" aria-label="Chat options" style={menuAnchor ? { top: menuAnchor.top, left: menuAnchor.left } : undefined} className="sheet-up fixed z-[70] w-52 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-1.5 shadow-[var(--shadow-lift)]">
           <button type="button" role="menuitem" onClick={() => { setChatMenuId(null); updateChatFlags.mutate({ chatId: c.id, pinned: !c.pinned }); }}
             className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-sm font-medium text-zinc-100 hover:bg-[var(--surface2)]"><Pin size={15} /> {c.pinned ? "Unpin chat" : "Pin chat"}</button>
           <button type="button" role="menuitem" onClick={() => { setChatMenuId(null); updateChatFlags.mutate({ chatId: c.id, archived: true }); }}
@@ -1517,7 +1569,7 @@ export function App() {
       </div>
       <div className="relative shrink-0 border-t border-[var(--border)] px-3.5 py-3" data-sidebar-menu>
         {accountMenu && (
-          <div role="menu" aria-label="Account menu" className="sheet-up absolute bottom-full left-3.5 right-3.5 z-50 mb-2 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-1.5 shadow-[var(--shadow-lift)]">
+          <div role="menu" aria-label="Account menu" className="sheet-up absolute bottom-full left-3.5 right-3.5 z-50 mb-2 max-h-[calc(100dvh-120px)] overflow-y-auto scroll-slim rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-1.5 shadow-[var(--shadow-lift)]">
             {/* ChatGPT-style account card header: identity + plan inside
                 the same card that holds Profile and Help. */}
             <div className="flex items-center gap-2.5 px-3 pb-2.5 pt-2">
@@ -1580,7 +1632,7 @@ export function App() {
       </aside>
       {sidebarOpen && (
         <div className="backdrop-in fixed inset-0 z-40 bg-black/70 backdrop-blur-[2px] md:hidden" onClick={() => setSidebarOpen(false)}>
-          <aside className="sidebar-grad drawer-in h-full w-[272px] shadow-[var(--shadow-lift)]" onClick={(e) => e.stopPropagation()}>{sidebar}</aside>
+          <aside className="sidebar-grad drawer-in h-full w-[272px] max-w-[85vw] shadow-[var(--shadow-lift)]" onClick={(e) => e.stopPropagation()}>{sidebar}</aside>
         </div>
       )}
       {collapsed && (
@@ -2512,20 +2564,47 @@ function DashboardView({ data, onRoadmap, onProject, onChat, onSearch, onHome, o
               </span>
             </div>
             <div className="mt-5 flex gap-2">
-              <div className="flex flex-col justify-between py-0.5 text-[10.5px] text-[var(--dim)]" aria-hidden="true">
-                <span>Mon</span><span>Wed</span><span>Fri</span>
-              </div>
-              <div className="flex flex-1 gap-[3px]" role="img" aria-label={`Activity heatmap. ${stats.totalDays} active days, longest streak ${stats.longest} days.`}>
-                {heatCols.map((col, w) => (
-                  <div key={w} className="flex flex-1 flex-col gap-[3px]">
-                    {col.map((cell, d) => (
-                      <span key={d} title={`${cell.date.toLocaleDateString("en-IN", { day: "numeric", month: "short" })} — ${cell.count} questions`}
-                        className={`aspect-square w-full rounded-[3px] ${cell.future ? "bg-transparent" : heatCls(cell.count)} ${cell.isToday ? "ring-2 ring-[var(--accent)] ring-offset-1 ring-offset-[#14130e]" : ""}`} />
-                    ))}
-                  </div>
+              <div className="flex w-7 shrink-0 flex-col gap-[3px] text-[10.5px] leading-none text-[var(--dim)]" aria-hidden="true">
+                <span className="flex flex-1 items-center">&nbsp;</span>
+                {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((d) => (
+                  <span key={d} className="flex flex-1 items-center">{d}</span>
                 ))}
               </div>
+              <div className="min-w-0 flex-1">
+                <div className="mb-1 flex gap-[3px] text-[10.5px] leading-none text-[var(--dim)]" aria-hidden="true">
+                  {heatCols.map((col, w) => {
+                    const first = col[0]?.date;
+                    const prev = heatCols[w - 1]?.[0]?.date;
+                    const show = first && (w === 0 || first.getMonth() !== prev?.getMonth());
+                    return (
+                      <span key={w} className="min-w-0 flex-1 overflow-visible whitespace-nowrap">
+                        {show ? first.toLocaleDateString("en-IN", { month: "short" }) : ""}
+                      </span>
+                    );
+                  })}
+                </div>
+                <div className="flex gap-[3px]" role="img" aria-label={`Activity heatmap, last 18 weeks. ${stats.totalDays} active days, longest streak ${stats.longest} days.`}>
+                  {heatCols.map((col, w) => (
+                    <div key={w} className="flex flex-1 flex-col gap-[3px]">
+                      {col.map((cell, d) => (
+                        <span key={d} title={`${cell.date.toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short" })} — ${cell.count} questions`}
+                          className={`aspect-square w-full rounded-[3px] ${cell.future ? "bg-transparent" : heatCls(cell.count)} ${cell.isToday ? "ring-2 ring-[var(--accent)] ring-offset-1 ring-offset-[#14130e]" : ""}`} />
+                      ))}
+                    </div>
+                  ))}
+                </div>
+              </div>
             </div>
+            {stats.totalDays === 0 ? (
+              <p className="mt-4 rounded-2xl border border-dashed border-[var(--border)] px-4 py-3 text-[13px] leading-relaxed text-[var(--dim)]">
+                Your study activity will appear here. Ask your first question today and this grid
+                starts filling up — one green square per study day.
+              </p>
+            ) : (
+              <p className="mt-3 text-[12px] text-[var(--dim)]">
+                Each square is one day. Today is outlined — ask a question to keep the streak alive.
+              </p>
+            )}
             <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-[12px] text-[var(--dim)]">
               <span className="flex items-center gap-1.5">Less
                 {[0, 1, 2, 4, 7].map((n) => <span key={n} className={`h-3 w-3 rounded-[3px] ${heatCls(n)}`} />)} More
@@ -3487,7 +3566,7 @@ function ChatView({ chatId, data, t, invalidate, onErr, onNotice, onProject, onS
           <button type="button" onClick={onUnarchive} className="rounded-full border border-[var(--accent)]/50 px-4 py-2 text-sm font-bold text-[var(--accent-soft)]">Unarchive</button>
         </div>
       )}
-      <ScrollArea count={(chatData?.messages.length ?? 0) + (pendingText ? 1 : 0)} busy={send.isPending || regenerate.isPending}>
+      <ScrollArea count={(chatData?.messages.length ?? 0) + (pendingText ? 1 : 0)} busy={send.isPending || regenerate.isPending} initial="bottom" resetKey={chatId}>
         {!chatData && chatId > 0 && (
           <div className="mx-auto w-full max-w-[760px] px-4 py-8 sm:px-6" role="status" aria-label={L("Loading chat","Chat load ho rahi hai","चैट लोड हो रही है")}>
             <div className="skeleton ml-auto h-11 w-2/5 rounded-3xl" />
@@ -3768,7 +3847,7 @@ function SubChatPanel({ chatId, data, t, invalidate, onErr, onNotice, onClose, o
           </nav>
         );
       })()}
-      <ScrollArea count={(chat.data?.messages.length ?? 0) + (pendingText ? 1 : 0)} busy={send.isPending}>
+      <ScrollArea count={(chat.data?.messages.length ?? 0) + (pendingText ? 1 : 0)} busy={send.isPending} initial="top" resetKey={chatId}>
         {(chat.isPending || (lessonBusy && !(chat.data?.messages ?? []).some((m) => m.role === "assistant"))) && (
           <LessonLoading code={node?.code} title={node?.title ?? thisChat?.title} />
         )}
@@ -3863,8 +3942,19 @@ function MenuRow({ icon, label, sub, onClick }: { icon: ReactNode; label: string
 
 function ProfileView({ data, onPricing, onSettings, onHelp, onArchived, onPlugins }: { data: State; onPricing: () => void; onSettings: () => void; onHelp: () => void; onArchived: () => void; onPlugins: () => void }) {
   const displayName = useContext(DisplayNameContext);
-  const [email, setEmail] = useState("");
-  useEffect(() => { supabase?.auth.getUser().then(({ data: u }) => setEmail(u.user?.email ?? "")); }, []);
+  const sessionEmail = useContext(AccountEmailContext);
+  const [email, setEmail] = useState(sessionEmail);
+  const [emailChecked, setEmailChecked] = useState(Boolean(sessionEmail));
+  useEffect(() => {
+    if (sessionEmail) { setEmail(sessionEmail); setEmailChecked(true); return; }
+    let live = true;
+    supabase?.auth.getSession().then(({ data }) => {
+      if (!live) return;
+      setEmail(data.session?.user.email ?? "");
+      setEmailChecked(true);
+    });
+    return () => { live = false; };
+  }, [sessionEmail]);
   const chats = data.chats.filter((c) => c.kind === "main" && c.messageCount > 0).length;
   const usage = data.ai?.usageToday ?? 0;
   const enabledPlugins = PLUGINS.filter((pl) => (data.prefs.plugins ?? []).includes(pl.id));
@@ -3877,7 +3967,7 @@ function ProfileView({ data, onPricing, onSettings, onHelp, onArchived, onPlugin
             <span className="lime-grad flex h-16 w-16 items-center justify-center rounded-full text-2xl font-extrabold text-[#141a05]">{(displayName || email || "T").trim().charAt(0).toUpperCase()}</span>
             <span className="min-w-0 flex-1">
               <span className="block truncate text-xl font-extrabold text-white">{displayName || "My account"}</span>
-              <span className="block truncate text-sm text-[var(--dim)]">{email || "…"}</span>
+              <span className="block truncate text-sm text-[var(--dim)]">{email || (emailChecked ? "Email not available" : "Loading email…")}</span>
               <span className="mt-1 inline-block rounded-full border border-[var(--accent)]/50 bg-[var(--accent)]/[0.08] px-3 py-0.5 text-[12.5px] font-bold text-[var(--accent-soft)]">Free plan</span>
             </span>
             <button type="button" onClick={onPricing}
