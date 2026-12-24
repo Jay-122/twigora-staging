@@ -4213,7 +4213,7 @@ function HelpView({ onSettings, onArchived, onPlugins, onNotice }: { onSettings:
   const groups: [string, [string, string][]][] = [
     ["Getting started", [
       ["Chat and sub-chat", "Ask in the main chat. Stuck on one point? Press Sub-chat under that answer — a separate branch opens and the main chat stays clean."],
-      ["Attach a file", "Use the paperclip in any chat for TXT, Markdown, CSV, JSON or a text-based PDF. Scanned/image PDFs have no readable text yet, so paste their text into a note."],
+      ["Attach a file", "Use the paperclip in any chat: up to 3 files at a time, each under 10 MB — TXT, Markdown, CSV, JSON or a text-based PDF (up to 60,000 characters per file, 90,000 across attachments). Scanned/image PDFs have no readable text, and Word documents and images cannot be attached; paste their text into a note. Project upload takes one TXT, Markdown, CSV or JSON file at a time, up to 60,000 characters, no PDF."],
       ["Roadmaps and quiz", "Press Roadmap or type what you want to learn. Open a subtopic for its lesson and exercises, tick it done, or make a five-question quiz."],
       ["Plugins", "Open Plugins from the sidebar and switch on study tools like Exam Coach or Simple Tutor. An enabled plugin changes how new answers are written; switch it off any time."],
     ]],
@@ -4225,8 +4225,8 @@ function HelpView({ onSettings, onArchived, onPlugins, onNotice }: { onSettings:
       ["Keyboard shortcuts", "Ctrl+K or Cmd+K opens Search. Enter sends a message. Escape closes menus."],
     ]],
     ["Account and privacy", [
-      ["Your data", "Settings has Download my data and Delete account. Download first if you want a copy before deleting."],
-      ["Login trouble", "Google sign-in is the easiest route right now. Email confirmation and password-reset mail are limited until a custom domain and mail setup are added."],
+      ["Your data", "Settings has Download my data and Delete account. Confirming Delete account deletes your account and your data in Twigora's live database right away, so download first if you want a copy."],
+      ["Login trouble", "Continue with Google or email — both are on the sign-in screen. Email confirmation and password-reset mail are limited until a custom domain and mail setup are added."],
       ["Payments", "Payments are not live yet. Prices shown are a preview and nothing is charged."],
     ]],
   ];
