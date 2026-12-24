@@ -108,7 +108,8 @@ export function Landing({
               <h3>Projects with your files</h3>
               <p>
                 Keep a subject in one project: notes, files and chats together. The AI reads those files while
-                answering, so you never re-upload the same notes in every new chat.
+                answering, so you never re-upload the same notes in every new chat. Projects take TXT, Markdown, CSV or
+                JSON files; in chat you can also attach a text-based PDF.
               </p>
             </article>
             <article>
@@ -169,7 +170,11 @@ export function Landing({
               </span>
               {busy ? "Please wait…" : "Start free with Google"}
             </button>
+            <button type="button" className="tw-secondary" onClick={onSignIn}>
+              Continue with email
+            </button>
           </div>
+          <p className="tw-note tw-note-center">Continue with Google or email.</p>
         </section>
 
         <section id="faq" className="tw-section" aria-labelledby="faq-title">
@@ -189,6 +194,15 @@ export function Landing({
               <p>
                 Continue with Google or email. The sign-in screen has both: Google sign-in, and email sign-up / sign-in
                 with a password.
+              </p>
+            </details>
+            <details>
+              <summary>What files can I attach?</summary>
+              <p>
+                In chat, up to 3 files at a time, each under 10 MB: TXT, Markdown, CSV, JSON or a text-based PDF.
+                Twigora reads up to 60,000 characters per file, 90,000 across attachments. Scanned or image-only PDFs
+                cannot be read, because Twigora does not do OCR, and Word documents and images cannot be attached. In a
+                project, upload one TXT, Markdown, CSV or JSON file at a time, up to 60,000 characters.
               </p>
             </details>
             <details>
@@ -280,6 +294,7 @@ const LANDING_CSS = `
 .tw-secondary:hover{border-color:#c6f135;color:#d8f78a}
 .tw-msg{color:#fca5a5;margin:14px 0 0}
 .tw-note{color:#8a877d;font-size:13.5px;margin:14px 0 0}
+.tw-note-center{text-align:center}
 .tw-hero-img{margin:clamp(28px,4vw,44px) auto 0;max-width:1120px}
 .tw-wide-img{margin:0}
 .tw-hero-img figcaption,.tw-wide-img figcaption{color:#8a877d;font-size:13.5px;text-align:center;margin-top:12px}
