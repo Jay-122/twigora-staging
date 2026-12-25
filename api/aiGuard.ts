@@ -4,7 +4,6 @@
 // counter if the ai_usage_log migration has not been run yet.
 
 import { FREE_QUESTIONS_PER_DAY } from "../src/beta.js";
-import { CONTACT_EMAIL } from "../src/contact.js";
 
 export type AiLimits = {
   perMinute: number;
@@ -41,11 +40,9 @@ export type UsageSnapshot = {
  * hitting the cap is never a dead end.
  */
 export function quotaResetMessage(scope: "user" | "global"): string {
-  const who =
-    scope === "user"
-      ? "You have reached today's free question limit"
-      : "Twigora's free beta has reached today's shared daily capacity";
-  return `${who}. It resets at 12:00 AM Asia/Kolkata (midnight IST) — please try again after that. Your chats, projects and roadmaps stay saved; meanwhile you can revise saved lessons, take a quiz, or tick off your checklist. Want a heads-up when capacity opens? Email ${CONTACT_EMAIL} with subject "Twigora beta notify" (mailto:${CONTACT_EMAIL}?subject=Twigora%20beta%20notify).`;
+  const headline =
+    scope === "user" ? "Today's free questions for your account are used up" : "Today's beta capacity is full";
+  return `${headline}. It resets at midnight IST (12:00 AM Asia/Kolkata) — please try again after the reset; spots are limited and first-come. Your chats, projects and roadmaps stay saved; meanwhile you can revise saved lessons, take a quiz, or tick off your checklist. Join the waitlist for capacity updates: https://twigora.vercel.app/waitlist?utm_source=twigora&utm_medium=quota_message&utm_campaign=beta_capacity`;
 }
 
 export type AiBlockScope = "minute" | "user" | "global";
