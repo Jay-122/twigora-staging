@@ -7,6 +7,7 @@ import { useEffect } from "react";
 
 import { CONTACT_EMAIL } from "./contact";
 import { FREE_BETA_LINE, FREE_QUESTIONS_PER_DAY } from "./beta";
+import { WAITLIST_CSS, WaitlistForm } from "./WaitlistForm";
 
 export { CONTACT_EMAIL };
 export function Landing({
@@ -25,7 +26,7 @@ export function Landing({
   }, []);
   return (
     <div className="tw-landing">
-      <style>{LANDING_CSS}</style>
+      <style>{LANDING_CSS + WAITLIST_CSS}</style>
       <header className="tw-nav">
         <a className="tw-brand" href="/" aria-label="Twigora home">
           <span aria-hidden="true">🌿</span> twigora<span className="tw-dot">.</span>{" "}
@@ -35,6 +36,7 @@ export function Landing({
           <a href="#features">Features</a>
           <a href="#how">How it works</a>
           <a href="#faq">FAQ</a>
+          <a href="#waitlist">Waitlist</a>
           <a href="#contact">Contact</a>
           <button type="button" className="tw-nav-signin" onClick={onSignIn}>
             Sign in
@@ -186,7 +188,8 @@ export function Landing({
                 Yes. {FREE_BETA_LINE}, and paid plans are not live yet. Continue with Google or email to start. The free
                 plan includes up to {FREE_QUESTIONS_PER_DAY} questions a day per account. Twigora also has a shared
                 daily AI capacity; if it fills up, AI replies may pause until the next day — your chats, projects and
-                roadmaps stay saved.
+                roadmaps stay saved. Join the waitlist below for capacity updates — capacity resets at midnight IST and
+                spots are first-come.
               </p>
             </details>
             <details>
@@ -238,6 +241,15 @@ export function Landing({
           <p>
             Built by Jay, a developer in Bengaluru, after his own study chats kept getting derailed by small doubts.
           </p>
+        </section>
+
+        <section id="waitlist" className="tw-section" aria-labelledby="waitlist-title">
+          <h2 id="waitlist-title">Capacity full? Join the waitlist</h2>
+          <p className="tw-waitlist-intro">
+            Today's free beta capacity is limited and resets at midnight IST. Leave your email for capacity updates —
+            one tap, no account needed. Spots are first-come and joining does not reserve one.
+          </p>
+          <WaitlistForm source="landing" />
         </section>
 
         <section id="contact" className="tw-section tw-contact" aria-labelledby="contact-title">
@@ -302,6 +314,7 @@ const LANDING_CSS = `
 .tw-hero-img img{aspect-ratio:1600/1000}
 .tw-wide-img img{aspect-ratio:1600/620}
 .tw-section{max-width:1220px;margin:0 auto;padding:clamp(30px,4.5vw,58px) clamp(16px,4vw,44px);scroll-margin-top:84px}
+.tw-waitlist-intro{color:#c9c6b8;line-height:1.65;font-size:16px;max-width:720px;margin:0 0 18px}
 .tw-about p,.tw-contact p{color:#c9c6b8;line-height:1.65;font-size:16px;max-width:720px;margin:0 0 10px}
 .tw-contact-mail{font-weight:800;font-size:17px}
 .tw-beta{display:inline-block;vertical-align:middle;background:rgba(198,241,53,.14);border:1px solid rgba(198,241,53,.45);color:#d8f78a;border-radius:999px;padding:2px 9px;font-size:11px;font-weight:800;letter-spacing:.08em;text-transform:uppercase}

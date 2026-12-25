@@ -30,6 +30,7 @@ const PAGES: Record<LegalPage, { title: string; intro: string; sections: [string
           "Your account email address, used only to sign you in and keep your data separate from other users.",
           "The content you create in Twigora: chats, sub-chats, projects, notes, files you upload, roadmaps, quiz answers, checklist goals, and your settings such as theme.",
           "Basic usage information needed to run the service, such as how many AI replies your account has used.",
+          "If you join the beta waitlist, the email address you give us, where you joined from (for example the landing page or the capacity-full message), any UTM campaign tags on the link you used, and the time you joined. This is used only for Twigora capacity updates and to know which posts bring people to Twigora — no spam, never for ads, and never sold. A hashed form of your IP address is kept with the waitlist entry only to prevent abuse (rate limiting); the waitlist itself is not public and other users cannot see it.",
         ],
       ],
       [
@@ -65,7 +66,7 @@ const PAGES: Record<LegalPage, { title: string; intro: string; sections: [string
         [
           "You can delete chats, projects, roadmaps, notes, and files inside the app, and deleted items are removed from your account.",
           "Settings also has Delete account. Confirming it deletes your sign-in account right away, and your chats, projects, files, roadmaps, checklist and settings stored in Twigora's live database are deleted with it. Download your data first if you want a copy.",
-          `For privacy questions or deletion help, email ${CONTACT_EMAIL}.`,
+          `For privacy questions or deletion help, email ${CONTACT_EMAIL}. To remove your email from the beta waitlist, email ${CONTACT_EMAIL} from that address and we will delete the waitlist entry.`,
         ],
       ],
       [
@@ -145,7 +146,7 @@ const PAGES: Record<LegalPage, { title: string; intro: string; sections: [string
         "Account and data",
         [
           "Continue with Google or email — both are on the sign-in screen. Inside the app, Settings has custom instructions, archived chats, Download my data and Delete account. Confirming Delete account deletes your account and your data in Twigora's live database right away.",
-          `${FREE_BETA_LINE} · Paid plans not live yet, so no money is charged in the app.`,
+          `${FREE_BETA_LINE} · Paid plans not live yet, so no money is charged in the app. If today's beta capacity is full, it resets at midnight IST and spots are first-come — join the waitlist at twigora.vercel.app/waitlist for capacity updates.`,
           `Still stuck? Email ${CONTACT_EMAIL}.`,
         ],
       ],

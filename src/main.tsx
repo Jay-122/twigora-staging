@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client";
 import { AccountEmailContext, App, DisplayNameContext, QuizAccountContext } from "./App";
 import { AuthGate } from "./AuthGate";
 import { LegalPageView, legalPageFromPath } from "./LegalPages";
+import { WaitlistPage } from "./WaitlistForm";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { initObservability } from "./lib/observability";
 import "./theme.css";
@@ -36,11 +37,14 @@ function AccountWorkspace({
 // /privacy, /terms and /refund are public: they render before the login
 // gate so anyone (including payment reviewers) can read them signed out.
 const legalPage = legalPageFromPath(window.location.pathname);
+const isWaitlist = window.location.pathname.replace(/\/+$/, "") === "/waitlist";
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <ErrorBoundary label="app">
-      {legalPage ? (
+      {isWaitlist ? (
+        <WaitlistPage />
+      ) : legalPage ? (
         <LegalPageView page={legalPage} />
       ) : (
         <AuthGate>

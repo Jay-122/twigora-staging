@@ -29,14 +29,14 @@ describe("aiBlockReason", () => {
     expect(aiBlockReason({ ...ok, userLastMinute: 10 }, limits)).toMatch(/wait a minute/));
   it("blocks user over daily limit with a clear English message", () =>
     expect(aiBlockReason({ ...ok, userToday: 50 }, limits)).toMatch(
-      /today's free question limit.*resets at 12:00 AM Asia\/Kolkata \(midnight IST\).*stay saved.*twigaroox@gmail\.com.*Twigora beta notify/,
+      /Today's free questions for your account are used up.*resets at midnight IST \(12:00 AM Asia\/Kolkata\).*stay saved.*twigora\.vercel\.app\/waitlist\?utm_source=twigora&utm_medium=quota_message&utm_campaign=beta_capacity/,
     ));
   it("global kill-switch: count cap and cost cap both block", () => {
     expect(aiBlockReason({ ...ok, globalToday: 90 }, limits)).toMatch(
-      /shared daily capacity.*resets at 12:00 AM Asia\/Kolkata/,
+      /^Today's beta capacity is full\. It resets at midnight IST \(12:00 AM Asia\/Kolkata\).*spots are limited and first-come/,
     );
     expect(aiBlockReason({ ...ok, globalCostTodayUsd: 5 }, limits)).toMatch(
-      /shared daily capacity.*midnight IST.*quiz|checklist/,
+      /Today's beta capacity is full.*midnight IST.*quiz|checklist/,
     );
   });
 });
@@ -80,11 +80,16 @@ describe("quota overflow logging decision", () => {
     expect(JSON.stringify(e)).not.toMatch(/prompt|message|content|chat text/i);
     expect(quotaHitLogEntry({ scope: "user", userId: "u-2" }).status).toBe("quota_blocked_user");
   });
-  it("quota message: IST reset + next step + notify mailto exact email/subject", () => {
+  it("quota message: IST reset + next step + waitlist link, no mailto", () => {
     for (const scope of ["user", "global"] as const) {
       const m = quotaResetMessage(scope);
-      expect(m).toContain("resets at 12:00 AM Asia/Kolkata (midnight IST)");
-      expect(m).toContain("mailto:twigaroox@gmail.com?subject=Twigora%20beta%20notify");
+      expect(m).toContain("resets at midnight IST (12:00 AM Asia/Kolkata)");
+      expect(m).toContain("spots are limited and first-come");
+      expect(m).not.toMatch(/limit exceeded|email you/i);
+      expect(m).toContain(
+        "https://twigora.vercel.app/waitlist?utm_source=twigora&utm_medium=quota_message&utm_campaign=beta_capacity",
+      );
+      expect(m).not.toContain("mailto:");
       expect(m).toMatch(/quiz|checklist/);
     }
   });

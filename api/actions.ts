@@ -8,6 +8,8 @@ import { normalizeRoadmapGoal, roadmapLevel, wantsNewRoadmap } from "./roadmapId
 import { configuredAi, suppliedAiConfig, type AiConfig } from "./aiCredentials.js";
 import { defaultGoalTimeZone, goalPeriodDate, type GoalPeriod } from "../src/goalPeriods.js";
 import { aiBlockReason, aiBlockScope, aiLimits, aiLogLine, estimateCostUsd, estimateTokens, quotaHitLogEntry, quotaResetMessage } from "./aiGuard.js";
+import { normalizeWaitlistEmail, waitlistEntry, waitlistLimits, waitlistUtm } from "./waitlist.js";
+import { createHash } from "node:crypto";
 
 export const config = { maxDuration: 60 };
 
@@ -191,7 +193,7 @@ async function checkAiGuard(ctx: Ctx): Promise<void> {
       throw new Error(reason);
     }
   } catch (e: any) {
-    if (e?.message && /wait a minute|free question limit|shared daily capacity/.test(e.message)) throw e;
+    if (e?.message && /wait a minute|beta capacity is full|free questions for your account are used up|free question limit|shared daily capacity/.test(e.message)) throw e;
     const { data } = await ctx.db.from("ai_settings").select("usage_date,usage_count").eq("user_id", ctx.userId).maybeSingle();
     const used = data?.usage_date === todayKey() ? data.usage_count : 0;
     const usage = { userLastMinute: 0, userToday: used, globalToday: 0, globalCostTodayUsd: 0 };
@@ -251,7 +253,7 @@ async function callAi(ctx: Ctx, cfg: AiConfig, system: string, turns: { role: st
   return text;
   } catch (e: any) {
     // Provider 429 = shared capacity exhausted: log as a global quota hit.
-    const quotaHit = /shared daily capacity/.test(e?.message ?? "");
+    const quotaHit = /beta capacity is full|shared daily capacity/.test(e?.message ?? "");
     if (quotaHit) console.log(aiLogLine(quotaHitLogEntry({ scope: "global", userId: ctx.userId, requestId: ctx.requestId, action: ctx.action })));
     await logAiUsage(ctx, cfg, promptChars, 0, Date.now() - startedAt, quotaHit ? "quota_blocked_global" : "error");
     throw e;
@@ -887,6 +889,53 @@ export default async function handler(req: any, res: any) {
   const startedAt = Date.now();
   try {
     const db = admin();
+    const { action: rawAction, args: rawArgs } = req.body ?? {};
+    // Public waitlist capture: the ONLY unauthenticated action. Insert-only
+    // via service role; the list is never returned. Validation, honeypot,
+    // per-IP + global hourly rate limits, duplicate-friendly response.
+    if (rawAction === "joinWaitlist") {
+      const args = rawArgs ?? {};
+      if (typeof args.website === "string" && args.website.trim()) return res.status(200).json({ ok: true });
+      const email = normalizeWaitlistEmail(args.email);
+      if (!email) return res.status(400).json({ error: "Enter a valid email address.", requestId });
+      const ip = String(req.headers["x-forwarded-for"] ?? req.headers["x-real-ip"] ?? "").split(",")[0].trim();
+      const salt = process.env.WAITLIST_IP_HASH_SALT || process.env.SUPABASE_SERVICE_ROLE_KEY || "twigora";
+      const ipHash = ip ? createHash("sha256").update(`${salt}:${ip}`).digest("hex") : null;
+      const limits = waitlistLimits();
+      const hourAgo = new Date(Date.now() - 3_600_000).toISOString();
+      try {
+        const [perIp, globalHour, existing] = await Promise.all([
+          ipHash ? db.from("waitlist").select("id", { count: "exact", head: true }).eq("ip_hash", ipHash).gte("created_at", hourAgo) : Promise.resolve({ count: 0, error: null }),
+          db.from("waitlist").select("id", { count: "exact", head: true }).gte("created_at", hourAgo),
+          db.from("waitlist").select("id, utm_source, utm_medium, utm_campaign").eq("email", email).maybeSingle(),
+        ]);
+        if (perIp.error || globalHour.error || existing.error) throw perIp.error || globalHour.error || existing.error;
+        if ((perIp.count ?? 0) >= limits.perIpPerHour || (globalHour.count ?? 0) >= limits.globalPerHour)
+          return res.status(429).json({ error: "Too many waitlist sign-ups right now — please try again in an hour.", requestId });
+        if (existing.data) {
+          // Friendly duplicate: keep the original entry/timestamp, only
+          // backfill UTM tags that were missing the first time.
+          const utm = waitlistUtm(args);
+          const backfill = Object.fromEntries(
+            Object.entries(utm).filter(([k, v]) => v && !(existing.data as any)[k]),
+          );
+          if (Object.keys(backfill).length)
+            await db.from("waitlist").update(backfill).eq("id", (existing.data as any).id);
+          return res.status(200).json({ ok: true, alreadyOnList: true });
+        }
+        const { error } = await db.from("waitlist").insert(waitlistEntry(args, email, ipHash));
+        if (error) {
+          if ((error as any).code === "23505") return res.status(200).json({ ok: true, alreadyOnList: true });
+          throw error;
+        }
+        console.log(aiLogLine({ requestId, action: "joinWaitlist", status: 200, latencyMs: Date.now() - startedAt }));
+        return res.status(200).json({ ok: true, alreadyOnList: false });
+      } catch (e: any) {
+        // Pre-migration (table missing) or DB down: friendly, no internals.
+        console.error(aiLogLine({ requestId, action: "joinWaitlist", status: 503, error: String(e?.message ?? e).slice(0, 200) }));
+        return res.status(503).json({ error: "The waitlist is not open yet — please try again later.", requestId });
+      }
+    }
     const token = String(req.headers.authorization ?? "").replace(/^Bearer\s+/i, "");
     if (!token) return res.status(401).json({ error: "Sign in required.", requestId });
     const { data, error } = await db.auth.getUser(token);
@@ -899,7 +948,7 @@ export default async function handler(req: any, res: any) {
     return res.status(200).json(result);
   } catch (e: any) {
     const message = e?.message ?? "Server error";
-    const status = /wait a minute|free question limit|shared daily capacity/.test(message) ? 429 : 500;
+    const status = /wait a minute|beta capacity is full|free questions for your account are used up|free question limit|shared daily capacity/.test(message) ? 429 : 500;
     console.error(aiLogLine({ requestId, status, latencyMs: Date.now() - startedAt, error: String(message).slice(0, 200) }));
     return res.status(status).json({ error: message, requestId });
   }
