@@ -1,6 +1,8 @@
 name: unpack-readme
 on:
-  workflow_dispatch:
+  push:
+    branches: [import-25dec-readme]
+    paths: ['.github/workflows/unpack-readme.yml']
 permissions:
   contents: write
 jobs:
