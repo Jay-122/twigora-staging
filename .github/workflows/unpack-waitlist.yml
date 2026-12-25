@@ -1,0 +1,36 @@
+name: Unpack waitlist package
+on:
+  push:
+    branches: [import-25dec-waitlist]
+    paths: ['twigora-deploy-25dec-waitlist.zip']
+permissions:
+  contents: write
+jobs:
+  unpack:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: import-25dec-waitlist
+      - name: Unpack package preserving e2e, workflows and .prettierignore
+        run: |
+          set -euo pipefail
+          test -f twigora-deploy-25dec-waitlist.zip
+          rm -rf /tmp/pkg && mkdir -p /tmp/pkg
+          unzip -q twigora-deploy-25dec-waitlist.zip -d /tmp/pkg
+          SRC=/tmp/pkg
+          if [ ! -f "$SRC/package.json" ]; then
+            inner=$(find /tmp/pkg -mindepth 2 -maxdepth 3 -name package.json | head -n 1)
+            test -n "$inner"
+            SRC=$(dirname "$inner")
+          fi
+          echo "Package root: $SRC"
+          rsync -a --exclude='.git/' --exclude='e2e/' --exclude='.github/workflows/' --exclude='.prettierignore' --exclude='twigora-deploy-25dec-waitlist.zip' "$SRC"/ ./
+          rm -f twigora-deploy-25dec-waitlist.zip .github/workflows/unpack-waitlist.yml
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git status --short
+          git diff --cached --stat
+          git commit -m "feat: add waitlist (25 Dec import)"
+          git push origin HEAD:import-25dec-waitlist
