@@ -1370,7 +1370,12 @@ export function App() {
           <div role="menu" aria-label={`${item.name} options menu`}
             style={menuAnchor ? { top: menuAnchor.top, left: menuAnchor.left } : undefined}
             className="sheet-up fixed z-[70] w-52 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-1.5 shadow-[var(--shadow-lift)]">
-            <button type="button" role="menuitem" onClick={() => { setSidebarMenu(null); onOpen(); }}
+            {item.kind === "project" && (
+          <button type="button" role="menuitem" onClick={() => { setSidebarMenu(null); createProjectItem(item.id, "chat"); }} className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-sm font-medium text-zinc-100 hover:bg-[var(--surface2)]">
+            <MessageSquare size={15} className="text-[var(--dim)]" /> New
+          </button>
+        )}
+        <button type="button" role="menuitem" onClick={() => { setSidebarMenu(null); onOpen(); }}
               className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-sm font-medium text-zinc-100 hover:bg-[var(--surface2)]">
               Open {item.kind}
             </button>
@@ -1482,9 +1487,9 @@ export function App() {
               <div className={`flex items-center rounded-xl pr-1 ${isActive ? "bg-[#2a3312] text-white" : "text-zinc-200 hover:bg-[var(--surface2)]"}`}>
                 <button type="button" aria-current={view.type === "project" && isActive ? "page" : undefined}
                   onClick={() => {
-                    setExpandedProjectId(p.id);
-                    go({ type: "project", projectId: p.id });
-                  }}
+                setExpandedProjectId(isExpanded ? null : p.id);
+                go({ type: "project", projectId: p.id });
+              }}
                   className="flex min-h-0 min-w-0 flex-1 items-center gap-2.5 rounded-l-xl px-2.5 py-[5px] text-left text-[14px] font-medium">
                   <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-[7px] shadow-[inset_0_1px_0_rgba(255,255,255,0.35),0_2px_8px_rgba(0,0,0,0.35)] ${tile.cls}`}>
                     <tile.Icon size={14} strokeWidth={2.4} />
@@ -1517,7 +1522,6 @@ export function App() {
                       <span className="min-w-0 flex-1 truncate">{f.name}</span>
                     </button>;
                   })}
-                  <ProjectNewMenu projectName={p.name} sidebar onSelect={(kind) => createProjectItem(p.id, kind)} />
                 </div>
               )}
             </div>
@@ -2570,12 +2574,13 @@ function DashboardView({ data, onRoadmap, onProject, onChat, onSearch, onHome, o
               </span>
             </div>
             <div className="mt-5 flex gap-2">
-              <div className="flex w-7 shrink-0 flex-col gap-[3px] text-[10.5px] leading-none text-[var(--dim)]" aria-hidden="true">
-                <span className="flex flex-1 items-center">&nbsp;</span>
+              <div className="flex w-7 shrink-0 flex-col text-[10.5px] leading-none text-[var(--dim)]" aria-hidden="true">
+                <span className="mb-1 block h-[10.5px]">&nbsp;</span>              <div className="flex flex-1 flex-col gap-[3px]">
                 {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((d) => (
                   <span key={d} className="flex flex-1 items-center">{d}</span>
-                ))}
-              </div>
+))}
+</div>
+</div>
               <div className="min-w-0 flex-1">
                 <div className="mb-1 flex gap-[3px] text-[10.5px] leading-none text-[var(--dim)]" aria-hidden="true">
                   {heatCols.map((col, w) => {
@@ -3668,7 +3673,7 @@ function PendingLessonPanel({ code, title, onClose }: { code: string; title: str
     <aside aria-label="Lesson panel"
       className="panel-in fixed inset-0 z-40 flex flex-col bg-[#171612] pt-safe shadow-[var(--shadow-lift)] lg:static lg:z-auto lg:w-[400px] lg:shrink-0 lg:border-l lg:border-[var(--border)] lg:pt-0 lg:shadow-none">
       <div className="flex items-center gap-2.5 border-b border-[var(--border)] px-4 py-3">
-        <span className="flex h-9 w-9 items-center justify-center rounded-[10px] border border-[var(--accent)]/35 bg-[#2a3312] text-[var(--accent)] shadow-[0_0_16px_rgba(198,241,53,0.18)]"><Leaf size={18} strokeWidth={2.4} /></span>
+          <span className="flex h-9 w-9 items-center justify-center rounded-[10px] border border-[var(--accent)]/35 bg-[#2a3312] text-[var(--accent)] shadow-[0_0_16px_rgba(198,241,53,0.18)]"><Leaf size={18} strokeWidth={2.4} /></span>
         <span className="min-w-0 flex-1">
           <span className="block truncate text-[16px] font-bold leading-tight text-white">{code} {title}</span>
           <span className="mt-0.5 inline-block rounded-md bg-[#2a3312] px-1.5 py-px text-[10.5px] font-bold text-[var(--accent-soft)]">Roadmap {code}</span>
@@ -3723,6 +3728,7 @@ function SubChatPanel({ chatId, data, t, invalidate, onErr, onNotice, onClose, o
   });
   const [renaming, setRenaming] = useState(false);
   const [branchesOpen, setBranchesOpen] = useState(false);
+  const [headerCollapsed, setHeaderCollapsed] = useState(false);
   const [nameDraft, setNameDraft] = useState("");
   const rename = useMutation({
     mutationFn: (title: string) => api.renameChat({ chatId, title }),
@@ -3752,6 +3758,14 @@ function SubChatPanel({ chatId, data, t, invalidate, onErr, onNotice, onClose, o
           <span className="absolute bottom-[110px] left-1/2 flex h-6 w-6 -translate-x-1/2 items-center justify-center rounded-full border border-[var(--accent)]/40 bg-[#171612] text-[var(--accent)]"><Leaf size={13} /></span>
         </div>
       )}
+      {headerCollapsed ? (
+        <div className="flex items-center gap-2.5 border-b border-[var(--border)] px-4 py-2">
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[9px] border border-[var(--accent)]/35 bg-[#2a3312] text-[var(--accent)]"><Leaf size={16} strokeWidth={2.4} /></span>
+          <span className="min-w-0 flex-1 truncate text-[14.5px] font-bold text-white">{displayTitle(thisChat?.title ?? "Sub-chat branch")}</span>
+          <button type="button" aria-label="Expand branch heading" aria-expanded={false} onClick={() => setHeaderCollapsed(false)} className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-zinc-300 hover:bg-[var(--surface2)]"><ChevronDown size={17} /></button>
+          <button type="button" aria-label="Close sub-chat" onClick={onClose} className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-zinc-300 hover:bg-[var(--surface2)]"><X size={18} /></button>
+        </div>
+      ) : (
       <div className="flex items-center gap-2.5 border-b border-[var(--border)] px-4 py-3">
         <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] border border-[var(--accent)]/35 bg-[#2a3312] text-[var(--accent)] shadow-[0_0_16px_rgba(198,241,53,0.18)]"><Leaf size={19} strokeWidth={2.4} /></span>
         <span className="min-w-0 flex-1">
@@ -3780,6 +3794,7 @@ function SubChatPanel({ chatId, data, t, invalidate, onErr, onNotice, onClose, o
             <Leaf size={11} /> <span className="truncate">{node ? `Roadmap ${node.code} · ${displayTitle(thisChat?.title ?? "")}` : displayTitle(thisChat?.title ?? "Branch")}</span>
           </span>
         </span>
+        <button type="button" aria-label="Minimize branch heading" aria-expanded={true} onClick={() => setHeaderCollapsed(true)} className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-zinc-300 hover:bg-[var(--surface2)]"><ChevronDown size={17} className="rotate-180" /></button>
         <button type="button" onClick={onNewBranch} aria-label="New branch" title="New branch" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[var(--accent)]/50 text-[var(--accent-soft)]">
           <Plus size={16} strokeWidth={2.6} />
         </button>
@@ -3790,7 +3805,8 @@ function SubChatPanel({ chatId, data, t, invalidate, onErr, onNotice, onClose, o
           {fullscreen ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
         </button>
       </div>
-
+      )}
+      {!headerCollapsed && (
       <div className="flex items-center gap-2 px-4 pt-3">
         <button type="button" onClick={onClose} aria-label={node ? "Back to topic folder" : "Back to main chat"}
           className="flex shrink-0 items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-[12.5px] font-semibold text-zinc-200">
@@ -3800,7 +3816,8 @@ function SubChatPanel({ chatId, data, t, invalidate, onErr, onNotice, onClose, o
           <p className="min-w-0 truncate text-[12px] font-medium text-[var(--dim)]" title={breadcrumb}>{breadcrumb}</p>
         )}
       </div>
-      {quote && (
+      )}
+      {!headerCollapsed && quote && (
         <div className="mx-4 mt-3 rounded-2xl border border-[var(--accent)]/30 bg-gradient-to-br from-[#232b10]/70 to-[var(--surface)] px-4 py-3.5 shadow-[0_0_24px_rgba(198,241,53,0.10)]">
           <p className="text-[14px] font-bold text-white">Branched from</p>
           <div className="mt-2.5 flex items-center gap-3">
@@ -3818,7 +3835,7 @@ function SubChatPanel({ chatId, data, t, invalidate, onErr, onNotice, onClose, o
         </div>
       )}
 
-      {(() => {
+      {!headerCollapsed && (() => {
         const siblings = (data?.chats ?? []).filter((c) => c.kind === "sub" && thisChat?.parentChatId && c.parentChatId === thisChat.parentChatId).slice(0, 5);
         if (siblings.length < 1) return null;
         return (
